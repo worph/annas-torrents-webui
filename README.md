@@ -40,7 +40,8 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 - When the requested amount is reached, the app **stops adding** and keeps seeding what you already have.
 - **I need more space** previews a deletion plan for the selected destination. It prefers large, well-seeded torrents, uses allocated/on-disk bytes for incomplete torrents (falling back to downloaded progress when allocation is unknown), avoids unknown-seed torrents, and treats torrents under `10.00 GB` as a soft keep preference.
 - Torrent removal requires explicit confirmation, validates the infohash, stays inside the torrent's save path, and reports when metadata was removed but content files could not be deleted.
-- Global **Pause / Resume** controls are available separately for seeding and downloading. Upload and download limits support presets and custom Mbps values.
+- The main page is the **Impact** card (with Share inside it) and the torrent table. A top bar holds one **play/pause** button that pauses everything (downloading, seeding and automatic adding) and compact live figures: download and upload rate, peers, and disk use against the budget (hover for the full line).
+- Everything you set once lives in **Settings**, in tabs: *Contribution* (free space or fixed amount, filters, destination), *Transfers* (pause downloading or seeding separately, upload and download limits with presets and custom Mbps), *Storage* (the free-space tool) and *Connection* (backend, qBittorrent).
 
 ### See what you're actually sharing
 - **Archive coverage** — how much of Anna's Archive your indexed torrent content represents, weighted by actual download progress.
@@ -60,6 +61,7 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 
 ### Share your impact
 - **Share buttons** for X, Bluesky, Mastodon, Reddit, Telegram, WhatsApp, Facebook, LinkedIn, Email, and copy — plus the native share sheet where available. The message uses rounded factual numbers from your contribution.
+- Behind a login gate, open `/view` to visitors by letting the gate pass `view`, `api/public/`, `app.css` and `app.js` (AppShield: `ALLOWED_PATHS`); nothing else, since the private API relies on the gate. The Yundera store entry does this.
 - With `PUBLIC_URL` set, share links can point to a **read-only `/view` page** showing community impact without the control panel or private torrent details. The server bakes `class="view-mode"` into the HTML so CSS hides private chrome even before JavaScript runs; the public API still serves a redacted snapshot.
 - The header no longer has a **Donate to Anna's Archive** link: Anna's Archive went offline on 2026-12-16 and its domains could pass to someone else.
 

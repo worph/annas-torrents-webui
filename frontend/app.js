@@ -85,9 +85,60 @@ function formatApiDetail(detail, fallback) {
   return String(detail);
 }
 
+// --- Top-bar play/pause: pauses downloading, seeding and automatic adding at once ---
+let playPauseBusy = false;
+
+function syncPlayPause(ctrl) {
+  const btn = $("playpause-btn");
+  if (!btn) return;
+  const dl = !!(ctrl && ctrl.downloads_paused);
+  const seed = !!(ctrl && ctrl.seeding_paused);
+  // Anything paused shows "play": one click resumes everything.
+  const paused = dl || seed;
+  btn.classList.toggle("is-paused", paused);
+  btn.classList.toggle("is-partial", paused && dl !== seed);
+  const label = !paused ? "Pause everything"
+    : dl && seed ? "Paused — resume everything"
+    : (dl ? "Downloads" : "Seeding") + " paused — resume everything";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  btn.setAttribute("aria-pressed", paused ? "true" : "false");
+}
+
+$("playpause-btn").addEventListener("click", async () => {
+  if (playPauseBusy) return;
+  const ctrl = (lastSnapshot && lastSnapshot.controls) || {};
+  const resume = !!(ctrl.downloads_paused || ctrl.seeding_paused);
+  const generation = connectGeneration;
+  const btn = $("playpause-btn");
+  playPauseBusy = true;
+  btn.disabled = true;
+  try {
+    const paths = resume
+      ? ["/api/controls/resume-downloads", "/api/controls/resume"]
+      : ["/api/controls/pause-downloads", "/api/controls/pause"];
+    let last = null;
+    for (const path of paths) {
+      const r = await apiFetch(path, { method: "POST" });
+      if (!stillCurrent(generation)) return;
+      if (!r.ok) throw new Error(String(r.status));
+      last = await r.json().catch(() => ({}));
+    }
+    if (last && last.controls) syncControlsFromSnapshot(last.controls);
+    toast(resume ? "Resumed" : "Paused: no downloading, seeding or adding");
+  } catch {
+    if (stillCurrent(generation)) toast(resume ? "Could not resume" : "Could not pause");
+  } finally {
+    playPauseBusy = false;
+    if (stillCurrent(generation)) btn.disabled = false;
+  }
+});
+
 function resetControlsChrome() {
   syncingControls = true;
   try {
+    const pp = $("playpause-btn");
+    if (pp) pp.disabled = true;
     for (const id of ["pause-btn", "resume-btn", "pause-dl-btn", "resume-dl-btn"]) {
       const el = $(id);
       if (el) {
@@ -158,7 +209,7 @@ function authFailure() {
   if (sel) sel.replaceChildren();
   setConnPill("degraded", "Authentication failed");
   toast("API token rejected — open Settings and enter a valid token");
-  for (const id of ["m-up", "m-down", "m-disk", "m-torrents", "m-peers", "m-totup", "m-storage"]) {
+  for (const id of ["m-up", "m-down", "m-disk", "m-peers", "m-storage"]) {
     const el = $(id);
     if (el) el.textContent = "—";
   }
@@ -388,6 +439,7 @@ function syncControlsFromSnapshot(ctrl) {
     $("resume-btn").classList.toggle("is-active", !ctrl.seeding_paused);
     $("pause-dl-btn").classList.toggle("is-active", !!ctrl.downloads_paused);
     $("resume-dl-btn").classList.toggle("is-active", !ctrl.downloads_paused);
+    syncPlayPause(ctrl);
 
     for (const kind of ["upload", "download"]) {
       const bps = kind === "upload" ? ctrl.upload_limit : ctrl.download_limit;
@@ -621,7 +673,7 @@ function render(s) {
     const section = $("global-controls");
     if (section) section.removeAttribute("aria-disabled");
     for (const id of [
-      "pause-btn", "resume-btn", "pause-dl-btn", "resume-dl-btn",
+      "playpause-btn", "pause-btn", "resume-btn", "pause-dl-btn", "resume-dl-btn",
       "upload-limit", "download-limit", "upload-custom-mbps", "download-custom-mbps",
     ]) {
       const el = $(id);
@@ -634,37 +686,28 @@ function render(s) {
 
   flashIfChanged($("m-up"), fmtRate(g.upload_rate));
   flashIfChanged($("m-down"), fmtRate(g.download_rate));
+  // Compact disk figure: "committed / budget" in free-space mode, else what is held.
   const disk = $("m-disk");
-  const diskText = fmtBytes(g.committed_bytes);
-  const prevDisk = lastMetricText["m-disk-main"];
-  disk.replaceChildren();
-  const diskMain = document.createElement("span");
-  diskMain.textContent = diskText;
-  disk.append(diskMain);
-  const small = document.createElement("small");
+  const u = s.usage;
+  let diskText;
   if (s.public) {
-    // /view omits host free capacity on purpose.
-    small.textContent = "";
-  } else if (g.disk_free_known === false) {
-    small.textContent = " / free space unknown";
+    diskText = fmtBytes(g.committed_bytes);
+  } else if (u && u.mode === "dynamic" && u.limit_bytes != null) {
+    diskText = `${fmtBytes(u.committed_bytes)} / ${fmtBytes(u.limit_bytes)}`;
+  } else if (u) {
+    diskText = fmtBytes(u.committed_bytes) + " on disk";
   } else {
-    small.textContent = " / " + fmtBytes(g.disk_free) + " free";
+    diskText = fmtBytes(g.committed_bytes);
   }
-  if (small.textContent) {
-    disk.append(" ");
-    disk.append(small);
+  flashIfChanged(disk, diskText);
+  const diskWrap = $("m-disk-wrap");
+  if (diskWrap) {
+    diskWrap.title = u ? usageText(u) : g.disk_free_known === false ? "free space unknown" : "Disk use";
+    diskWrap.classList.toggle("over", !!(u && u.over_limit && u.mode === "dynamic"));
   }
-  if (prevDisk != null && prevDisk !== diskText) {
-    disk.classList.remove("flash");
-    void disk.offsetWidth;
-    disk.classList.add("flash");
-  }
-  lastMetricText["m-disk-main"] = diskText;
+  flashIfChanged($("m-peers"), String(g.num_peers ?? "–"));
   $("m-storage").textContent =
     "New downloads go to: " + (g.storage_path || "client's configured location");
-  flashIfChanged($("m-torrents"), String(g.num_torrents ?? "–"));
-  flashIfChanged($("m-peers"), String(g.num_peers ?? "–"));
-  flashIfChanged($("m-totup"), fmtBytes(g.total_upload));
 
   latestCoverage = c;
   const covBytes = Number(c.seeded_bytes) || 0;
@@ -1260,7 +1303,7 @@ $("space-preview-btn").addEventListener("click", async () => {
   }
   const selectedPath = $("save_path").value;
   if (!selectedPath) {
-    msg.textContent = "Choose a download destination under Contribute → Advanced first.";
+    msg.textContent = "Choose a download destination under Settings → Contribution → Advanced first.";
     msg.classList.add("error");
     return;
   }
@@ -1488,7 +1531,35 @@ function openSettings() {
   $("settings-msg").textContent = "";
   $("settings-msg").classList.remove("error");
   syncSettingsQbitFields();
-  openModal("settings-modal", "settings-panel", "settings-backend");
+  openModal("settings-modal", "settings-panel", "tab-" + settingsTab);
+  showSettingsTab(settingsTab);
+}
+
+let settingsTab = "contribution";
+
+function showSettingsTab(name) {
+  settingsTab = name;
+  for (const tab of document.querySelectorAll("#settings-panel .tab")) {
+    const on = tab.dataset.tab === name;
+    tab.setAttribute("aria-selected", on ? "true" : "false");
+    tab.tabIndex = on ? 0 : -1;
+  }
+  for (const panel of document.querySelectorAll("#settings-panel .tab-panel")) {
+    panel.hidden = panel.dataset.panel !== name;
+  }
+}
+
+for (const tab of document.querySelectorAll("#settings-panel .tab")) {
+  tab.addEventListener("click", () => showSettingsTab(tab.dataset.tab));
+  tab.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const tabs = [...document.querySelectorAll("#settings-panel .tab")];
+    const i = tabs.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1);
+    const next = tabs[(i + tabs.length) % tabs.length];
+    showSettingsTab(next.dataset.tab);
+    next.focus();
+    e.preventDefault();
+  });
 }
 
 function closeSettings() {
@@ -1498,6 +1569,7 @@ function closeSettings() {
 
 $("settings-btn").addEventListener("click", openSettings);
 $("settings-cancel").addEventListener("click", closeSettings);
+$("settings-close").addEventListener("click", closeSettings);
 $("settings-backend").addEventListener("change", syncSettingsQbitFields);
 $("settings-modal").addEventListener("click", (e) => {
   if (e.target === $("settings-modal")) closeSettings();

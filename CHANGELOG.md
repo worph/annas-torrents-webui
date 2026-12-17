@@ -6,6 +6,17 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.4.0 — 2026-12-17
+
+- New layout: the main page is the Impact card (Share is now inside it) and the
+  torrent table. A top bar holds one play/pause button for everything and
+  compact live figures (rates, peers, disk use against the budget).
+- Settings is now a tabbed window: Contribution, Transfers (separate pause and
+  speed limits), Storage (free-space tool), Connection.
+- Fix: the "You're viewing a volunteer's seedbox" banner meant for `/view` also
+  showed on the owner's page (a `display` rule beat the `hidden` attribute).
+- README: which paths a login gate must pass for a public `/view`.
+
 ## 1.3.1 — 2026-12-17
 
 - Dynamic mode gives space back only once over budget by more than 1% of it

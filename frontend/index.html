@@ -12,6 +12,16 @@
     <h1>Anna's Torrents · Seedbox</h1>
     <span class="conn-pill reconnecting" id="conn-pill" aria-live="polite">Connecting…</span>
   </div>
+  <div class="live-strip" id="live-strip" aria-label="Live status">
+    <button type="button" class="play-btn" id="playpause-btn" aria-label="Pause everything" title="Pause everything" disabled>
+      <svg class="icon-pause" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      <svg class="icon-play" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+    <span class="live" title="Download rate"><span class="k" aria-hidden="true">↓</span><span class="visually-hidden">Download </span><span id="m-down">–</span></span>
+    <span class="live" title="Upload rate"><span class="k" aria-hidden="true">↑</span><span class="visually-hidden">Upload </span><span id="m-up">–</span></span>
+    <span class="live" title="Connected peers"><span id="m-peers">–</span> peers</span>
+    <span class="live" id="m-disk-wrap" title="Disk use"><span id="m-disk">–</span></span>
+  </div>
   <div class="header-actions">
     <button type="button" class="icon-btn" id="settings-btn" aria-label="Settings" title="Settings">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -29,167 +39,7 @@
     </div>
   </div>
 
-  <!-- 1. Contribution -->
-  <section class="card" id="provision-card">
-    <h2 class="section-title">Contribute</h2>
-    <form id="provision-form">
-      <div class="mode-switch" role="radiogroup" aria-label="How much to contribute">
-        <label class="check-row" for="mode-dynamic">
-          <input type="radio" name="contrib-mode" id="mode-dynamic" value="dynamic" />
-          <span>
-            Use free space
-            <span class="hint" style="display:block">Keeps a share of the disk's free space filled with the least-seeded torrents, and gives space back (best-seeded first) when the disk fills up.</span>
-          </span>
-        </label>
-        <label class="check-row" for="mode-static">
-          <input type="radio" name="contrib-mode" id="mode-static" value="static" />
-          <span>
-            Fixed amount
-            <span class="hint" style="display:block">Adds a set amount once, then only seeds.</span>
-          </span>
-        </label>
-      </div>
-      <div id="dynamic-block" hidden>
-        <div class="contrib-row">
-          <div class="field field-content">
-            <label for="free_pct">Share of free space</label>
-            <div class="input-unit">
-              <input type="number" id="free_pct" min="1" max="95" step="1" value="70" />
-              <span class="unit">%</span>
-            </div>
-          </div>
-          <div class="contrib-actions">
-            <button type="button" class="primary" id="dynamic-save-btn">Save</button>
-            <span class="status-msg" id="dynamic-msg" role="status" aria-live="polite"></span>
-          </div>
-        </div>
-        <p class="sub" style="margin:10px 0 0" id="autofill-status"></p>
-      </div>
-      <div id="static-block" hidden>
-      <div class="contrib-row">
-        <div class="field field-content">
-          <label for="max_tb">Content to add (TB)</label>
-          <div class="input-unit">
-            <input type="number" id="max_tb" min="0.01" max="30" step="0.01" value="0.05" required />
-            <span class="unit">TB</span>
-          </div>
-        </div>
-        <div class="contrib-actions">
-          <button type="submit" class="primary" id="provision-btn">Start contributing</button>
-          <span class="status-msg" id="provision-msg" role="status" aria-live="polite"></span>
-        </div>
-      </div>
-      <div class="provision-detail" id="provision-detail" hidden></div>
-      <p class="sub" style="margin:10px 0 0">
-        Approximate torrent content to download and add. On reaching this amount, adding stops — seeding continues.
-      </p>
-      </div>
-      <p class="hint usage-line" id="usage-line" title="Disk use of this app's torrents, measured like meta-share's seed cache" hidden></p>
-      <details class="advanced" id="advanced">
-        <summary>Advanced</summary>
-        <div class="advanced-body">
-          <div class="field">
-            <label for="save_path">Download destination</label>
-            <div class="field-row">
-              <select id="save_path"><option value="">Loading…</option></select>
-              <button type="button" class="ghost" id="browse-btn" aria-label="Browse for folder">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="#c9a227" aria-hidden="true">
-                  <path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/>
-                </svg>
-                <span id="browse-label">Browse…</span>
-              </button>
-            </div>
-          </div>
-          <p class="sub path-sensitive" id="backend-label">Backend: –</p>
-          <label class="check-row" for="preallocate">
-            <input type="checkbox" id="preallocate" />
-            <span>
-              Disk preallocation
-              <span class="hint" style="display:block">Reserve full file size when adding torrents. Slower start; avoids running out of space mid-download. Only applies to new downloads.</span>
-            </span>
-          </label>
-          <label class="check-row" for="include_unseeded">
-            <input type="checkbox" id="include_unseeded" />
-            <span>
-              Include unseeded torrents
-              <span class="hint" style="display:block">Also pick torrents with no known seeder. They are the most at risk, but some may never finish downloading.</span>
-            </span>
-          </label>
-        </div>
-      </details>
-    </form>
-    <div class="controls-stack" id="global-controls">
-      <div class="controls-row" aria-label="Download controls">
-        <button type="button" class="ghost" id="pause-dl-btn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent2)" aria-hidden="true">
-            <rect x="6" y="5" width="4" height="14" rx="1"/>
-            <rect x="14" y="5" width="4" height="14" rx="1"/>
-          </svg>
-          Pause download
-        </button>
-        <button type="button" class="ghost" id="resume-dl-btn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true">
-            <path d="M8 5v14l11-7z"/>
-          </svg>
-          Resume download
-        </button>
-        <div class="field">
-          <label for="download-limit">Download limit</label>
-          <div class="field-row">
-            <select id="download-limit">
-              <option value="-1" selected>Unlimited</option>
-              <option value="1">1 Mbps</option>
-              <option value="5">5 Mbps</option>
-              <option value="10">10 Mbps</option>
-              <option value="25">25 Mbps</option>
-              <option value="50">50 Mbps</option>
-              <option value="custom">Custom</option>
-            </select>
-            <div class="input-unit" id="download-custom-wrap" hidden>
-              <input type="number" id="download-custom-mbps" min="0.1" step="0.1" value="20" aria-label="Custom download limit in Mbps" />
-              <span class="unit">Mbps</span>
-            </div>
-          </div>
-        </div>
-        <span class="status-msg" id="controls-msg" role="status" aria-live="polite"></span>
-      </div>
-      <div class="controls-row" aria-label="Upload controls">
-        <button type="button" class="ghost" id="pause-btn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent2)" aria-hidden="true">
-            <rect x="6" y="5" width="4" height="14" rx="1"/>
-            <rect x="14" y="5" width="4" height="14" rx="1"/>
-          </svg>
-          Pause seeding
-        </button>
-        <button type="button" class="ghost" id="resume-btn">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true">
-            <path d="M8 5v14l11-7z"/>
-          </svg>
-          Resume seeding
-        </button>
-        <div class="field">
-          <label for="upload-limit">Upload limit</label>
-          <div class="field-row">
-            <select id="upload-limit">
-              <option value="-1" selected>Unlimited</option>
-              <option value="1">1 Mbps</option>
-              <option value="5">5 Mbps</option>
-              <option value="10">10 Mbps</option>
-              <option value="25">25 Mbps</option>
-              <option value="50">50 Mbps</option>
-              <option value="custom">Custom</option>
-            </select>
-            <div class="input-unit" id="upload-custom-wrap" hidden>
-              <input type="number" id="upload-custom-mbps" min="0.1" step="0.1" value="20" aria-label="Custom upload limit in Mbps" />
-              <span class="unit">Mbps</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 2. Impact -->
+  <!-- 1. Impact -->
   <section>
     <h2>Impact</h2>
     <div class="card" id="impact-card">
@@ -220,58 +70,7 @@
           <div class="hint">Shared with peers</div>
         </div>
       </div>
-    </div>
-  </section>
-
-  <!-- 3. Live metrics -->
-  <section>
-    <h2>Live metrics</h2>
-    <div class="grid">
-      <div class="card"><div class="label">Download rate</div><div class="value" id="m-down">–</div></div>
-      <div class="card"><div class="label">Upload rate</div><div class="value" id="m-up">–</div></div>
-      <div class="card">
-        <div class="label">Storage committed</div>
-        <div class="value" id="m-disk">–</div>
-        <div class="sub path-sensitive" id="m-storage" style="margin-top:8px;overflow-wrap:anywhere">–</div>
-      </div>
-      <div class="card"><div class="label">Active torrents</div><div class="value" id="m-torrents">–</div></div>
-      <div class="card"><div class="label">Connected peers</div><div class="value" id="m-peers">–</div></div>
-      <div class="card"><div class="label">Total uploaded</div><div class="value" id="m-totup">–</div></div>
-    </div>
-  </section>
-
-  <!-- 4. Space -->
-  <section id="space-section">
-    <details class="card space-panel" id="space-panel">
-      <summary>I need to delete some torrents to free space</summary>
-      <div class="space-body">
-        <p class="sub" style="margin:0 0 12px">
-          Preview and remove torrents for the <strong>Download destination</strong> selected under Contribute → Advanced
-          (<span id="space-dest-label">not selected</span>). Removes ≥ 10 GB first; under 10 GB only if needed, largest to smallest.
-          Folders on disk that are not in the torrent client are ignored.
-        </p>
-        <div class="contrib-row">
-          <div class="field field-content">
-            <label for="space-gb">Space to free</label>
-            <div class="input-unit">
-              <input type="number" id="space-gb" min="1" max="1000000" step="1" value="50" />
-              <span class="unit">GB</span>
-            </div>
-          </div>
-          <div class="contrib-actions">
-            <button type="button" class="ghost" id="space-preview-btn">Preview</button>
-            <button type="button" class="danger-btn" id="space-confirm-btn" disabled>Confirm remove</button>
-          </div>
-        </div>
-        <div class="status-msg" id="space-msg" role="status" aria-live="polite"></div>
-        <div class="space-preview" id="space-preview" hidden></div>
-      </div>
-    </details>
-  </section>
-
-  <!-- 5. Share -->
-  <section id="share-section">
-    <h2>Share your contribution</h2>
+      <div class="impact-share" id="share-section">
     <p class="share-gated" id="share-gate">Share unlocks after a verified indexed contribution on this machine.</p>
     <div id="share-active" hidden>
       <p class="sub" id="share-public-note"></p>
@@ -290,9 +89,11 @@
       </div>
       <span class="status-msg" id="share-toast" role="status" aria-live="polite"></span>
     </div>
+        </div>
+    </div>
   </section>
 
-  <!-- 6. Seeding table -->
+  <!-- 3. Seeding table -->
   <section>
     <h2>Seeding</h2>
     <div class="table-toolbar" id="torrent-filters" role="toolbar" aria-label="Filter torrents">
@@ -326,55 +127,256 @@
 </main>
 
 <div class="modal-backdrop" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
-  <div class="modal" id="settings-panel">
-    <h2 id="settings-title">Settings</h2>
-    <div class="field">
-      <label for="settings-backend">Torrent backend</label>
-      <select id="settings-backend">
-        <option value="libtorrent">Embedded (libtorrent) (Default)</option>
-        <option value="qbittorrent">Existing qBittorrent</option>
-      </select>
+  <div class="modal modal-wide" id="settings-panel">
+    <div class="modal-head">
+      <h2 id="settings-title">Settings</h2>
+      <button type="button" class="icon-btn" id="settings-close" aria-label="Close settings" title="Close">✕</button>
     </div>
-    <div id="settings-auth" hidden>
-      <div class="field">
-        <label for="settings-api-token">API token</label>
-        <input type="password" id="settings-api-token" autocomplete="off" placeholder="Required when API_TOKEN is set on the server" />
-      </div>
+    <div class="tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" class="tab" id="tab-contribution" data-tab="contribution" aria-selected="true">Contribution</button>
+      <button type="button" role="tab" class="tab" id="tab-transfers" data-tab="transfers" aria-selected="false">Transfers</button>
+      <button type="button" role="tab" class="tab" id="tab-storage" data-tab="storage" aria-selected="false">Storage</button>
+      <button type="button" role="tab" class="tab" id="tab-connection" data-tab="connection" aria-selected="false">Connection</button>
     </div>
-    <div id="settings-qbit">
-      <p id="settings-web-port-hint" class="sub" hidden style="margin:0 0 12px">
-        qBittorrent usually owns host port <code>8080</code>. This app defaults to
-        <code>WEB_PORT=8090</code> so the two do not clash.
-      </p>
-      <div class="field">
-        <label for="settings-qbit-url">qBittorrent URL</label>
-        <input type="text" id="settings-qbit-url" autocomplete="off" placeholder="http://127.0.0.1:8080" />
+    <section class="tab-panel" id="provision-card" role="tabpanel" data-panel="contribution" aria-labelledby="tab-contribution">
+      <form id="provision-form">
+        <div class="mode-switch" role="radiogroup" aria-label="How much to contribute">
+          <label class="check-row" for="mode-dynamic">
+            <input type="radio" name="contrib-mode" id="mode-dynamic" value="dynamic" />
+            <span>
+              Use free space
+              <span class="hint" style="display:block">Keeps a share of the disk's free space filled with the least-seeded torrents, and gives space back (best-seeded first) when the disk fills up.</span>
+            </span>
+          </label>
+          <label class="check-row" for="mode-static">
+            <input type="radio" name="contrib-mode" id="mode-static" value="static" />
+            <span>
+              Fixed amount
+              <span class="hint" style="display:block">Adds a set amount once, then only seeds.</span>
+            </span>
+          </label>
+        </div>
+        <div id="dynamic-block" hidden>
+          <div class="contrib-row">
+            <div class="field field-content">
+              <label for="free_pct">Share of free space</label>
+              <div class="input-unit">
+                <input type="number" id="free_pct" min="1" max="95" step="1" value="70" />
+                <span class="unit">%</span>
+              </div>
+            </div>
+            <div class="contrib-actions">
+              <button type="button" class="primary" id="dynamic-save-btn">Save</button>
+              <span class="status-msg" id="dynamic-msg" role="status" aria-live="polite"></span>
+            </div>
+          </div>
+          <p class="sub" style="margin:10px 0 0" id="autofill-status"></p>
+        </div>
+        <div id="static-block" hidden>
+        <div class="contrib-row">
+          <div class="field field-content">
+            <label for="max_tb">Content to add (TB)</label>
+            <div class="input-unit">
+              <input type="number" id="max_tb" min="0.01" max="30" step="0.01" value="0.05" required />
+              <span class="unit">TB</span>
+            </div>
+          </div>
+          <div class="contrib-actions">
+            <button type="submit" class="primary" id="provision-btn">Start contributing</button>
+            <span class="status-msg" id="provision-msg" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+        <div class="provision-detail" id="provision-detail" hidden></div>
+        <p class="sub" style="margin:10px 0 0">
+          Approximate torrent content to download and add. On reaching this amount, adding stops — seeding continues.
+        </p>
+        </div>
+        <p class="hint usage-line" id="usage-line" title="Disk use of this app's torrents, measured like meta-share's seed cache" hidden></p>
+        <details class="advanced" id="advanced">
+          <summary>Advanced</summary>
+          <div class="advanced-body">
+            <div class="field">
+              <label for="save_path">Download destination</label>
+              <div class="field-row">
+                <select id="save_path"><option value="">Loading…</option></select>
+                <button type="button" class="ghost" id="browse-btn" aria-label="Browse for folder">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="#c9a227" aria-hidden="true">
+                    <path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/>
+                  </svg>
+                  <span id="browse-label">Browse…</span>
+                </button>
+              </div>
+            </div>
+            <p class="sub path-sensitive" id="backend-label">Backend: –</p>
+            <p class="sub path-sensitive" id="m-storage" style="overflow-wrap:anywhere">–</p>
+            <label class="check-row" for="preallocate">
+              <input type="checkbox" id="preallocate" />
+              <span>
+                Disk preallocation
+                <span class="hint" style="display:block">Reserve full file size when adding torrents. Slower start; avoids running out of space mid-download. Only applies to new downloads.</span>
+              </span>
+            </label>
+            <label class="check-row" for="include_unseeded">
+              <input type="checkbox" id="include_unseeded" />
+              <span>
+                Include unseeded torrents
+                <span class="hint" style="display:block">Also pick torrents with no known seeder. They are the most at risk, but some may never finish downloading.</span>
+              </span>
+            </label>
+          </div>
+        </details>
+      </form>
+    </section>
+    <section class="tab-panel" role="tabpanel" data-panel="transfers" aria-labelledby="tab-transfers" hidden>
+      <p class="sub" style="margin:0 0 12px">The play/pause button in the top bar pauses everything at once. Here you can pause downloading and seeding separately, and limit their speed.</p>
+      <div class="controls-stack" id="global-controls">
+        <div class="controls-row" aria-label="Download controls">
+          <button type="button" class="ghost" id="pause-dl-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent2)" aria-hidden="true">
+              <rect x="6" y="5" width="4" height="14" rx="1"/>
+              <rect x="14" y="5" width="4" height="14" rx="1"/>
+            </svg>
+            Pause download
+          </button>
+          <button type="button" class="ghost" id="resume-dl-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true">
+              <path d="M8 5v14l11-7z"/>
+            </svg>
+            Resume download
+          </button>
+          <div class="field">
+            <label for="download-limit">Download limit</label>
+            <div class="field-row">
+              <select id="download-limit">
+                <option value="-1" selected>Unlimited</option>
+                <option value="1">1 Mbps</option>
+                <option value="5">5 Mbps</option>
+                <option value="10">10 Mbps</option>
+                <option value="25">25 Mbps</option>
+                <option value="50">50 Mbps</option>
+                <option value="custom">Custom</option>
+              </select>
+              <div class="input-unit" id="download-custom-wrap" hidden>
+                <input type="number" id="download-custom-mbps" min="0.1" step="0.1" value="20" aria-label="Custom download limit in Mbps" />
+                <span class="unit">Mbps</span>
+              </div>
+            </div>
+          </div>
+          <span class="status-msg" id="controls-msg" role="status" aria-live="polite"></span>
+        </div>
+        <div class="controls-row" aria-label="Upload controls">
+          <button type="button" class="ghost" id="pause-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent2)" aria-hidden="true">
+              <rect x="6" y="5" width="4" height="14" rx="1"/>
+              <rect x="14" y="5" width="4" height="14" rx="1"/>
+            </svg>
+            Pause seeding
+          </button>
+          <button type="button" class="ghost" id="resume-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)" aria-hidden="true">
+              <path d="M8 5v14l11-7z"/>
+            </svg>
+            Resume seeding
+          </button>
+          <div class="field">
+            <label for="upload-limit">Upload limit</label>
+            <div class="field-row">
+              <select id="upload-limit">
+                <option value="-1" selected>Unlimited</option>
+                <option value="1">1 Mbps</option>
+                <option value="5">5 Mbps</option>
+                <option value="10">10 Mbps</option>
+                <option value="25">25 Mbps</option>
+                <option value="50">50 Mbps</option>
+                <option value="custom">Custom</option>
+              </select>
+              <div class="input-unit" id="upload-custom-wrap" hidden>
+                <input type="number" id="upload-custom-mbps" min="0.1" step="0.1" value="20" aria-label="Custom upload limit in Mbps" />
+                <span class="unit">Mbps</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="field">
-        <label for="settings-qbit-user">qBittorrent username</label>
-        <input type="text" id="settings-qbit-user" autocomplete="username" />
+    </section>
+    <section class="tab-panel" id="space-section" role="tabpanel" data-panel="storage" aria-labelledby="tab-storage" hidden>
+    <details class="card space-panel" id="space-panel">
+      <summary>I need to delete some torrents to free space</summary>
+      <div class="space-body">
+        <p class="sub" style="margin:0 0 12px">
+          Preview and remove torrents for the <strong>Download destination</strong> selected under Contribution → Advanced
+          (<span id="space-dest-label">not selected</span>). Removes ≥ 10 GB first; under 10 GB only if needed, largest to smallest.
+          Folders on disk that are not in the torrent client are ignored.
+        </p>
+        <div class="contrib-row">
+          <div class="field field-content">
+            <label for="space-gb">Space to free</label>
+            <div class="input-unit">
+              <input type="number" id="space-gb" min="1" max="1000000" step="1" value="50" />
+              <span class="unit">GB</span>
+            </div>
+          </div>
+          <div class="contrib-actions">
+            <button type="button" class="ghost" id="space-preview-btn">Preview</button>
+            <button type="button" class="danger-btn" id="space-confirm-btn" disabled>Confirm remove</button>
+          </div>
+        </div>
+        <div class="status-msg" id="space-msg" role="status" aria-live="polite"></div>
+        <div class="space-preview" id="space-preview" hidden></div>
       </div>
+    </details>
+  
+    </section>
+    <section class="tab-panel" role="tabpanel" data-panel="connection" aria-labelledby="tab-connection" hidden>
       <div class="field">
-        <label for="settings-qbit-pass">qBittorrent password</label>
-        <input type="password" id="settings-qbit-pass" autocomplete="current-password" placeholder="Leave blank to keep current" />
-        <label class="check-row" style="margin-top:8px">
-          <input type="checkbox" id="settings-qbit-pass-clear" />
-          <span>Clear stored password</span>
-        </label>
+        <label for="settings-backend">Torrent backend</label>
+        <select id="settings-backend">
+          <option value="libtorrent">Embedded (libtorrent) (Default)</option>
+          <option value="qbittorrent">Existing qBittorrent</option>
+        </select>
       </div>
-      <div class="field">
-        <label for="settings-category">Category name</label>
-        <input type="text" id="settings-category" autocomplete="off" />
+      <div id="settings-auth" hidden>
+        <div class="field">
+          <label for="settings-api-token">API token</label>
+          <input type="password" id="settings-api-token" autocomplete="off" placeholder="Required when API_TOKEN is set on the server" />
+        </div>
       </div>
-      <p class="sub" style="margin:8px 0 0">Torrents already in another category are not moved.</p>
-    </div>
-    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
-      <span class="status-msg" id="settings-msg" role="status" aria-live="polite"></span>
-    </div>
-    <div class="modal-actions">
-      <button type="button" class="ghost" id="settings-cancel">Cancel</button>
-      <button type="button" class="primary" id="settings-save">Save</button>
-    </div>
+      <div id="settings-qbit">
+        <p id="settings-web-port-hint" class="sub" hidden style="margin:0 0 12px">
+          qBittorrent usually owns host port <code>8080</code>. This app defaults to
+          <code>WEB_PORT=8090</code> so the two do not clash.
+        </p>
+        <div class="field">
+          <label for="settings-qbit-url">qBittorrent URL</label>
+          <input type="text" id="settings-qbit-url" autocomplete="off" placeholder="http://127.0.0.1:8080" />
+        </div>
+        <div class="field">
+          <label for="settings-qbit-user">qBittorrent username</label>
+          <input type="text" id="settings-qbit-user" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="settings-qbit-pass">qBittorrent password</label>
+          <input type="password" id="settings-qbit-pass" autocomplete="current-password" placeholder="Leave blank to keep current" />
+          <label class="check-row" style="margin-top:8px">
+            <input type="checkbox" id="settings-qbit-pass-clear" />
+            <span>Clear stored password</span>
+          </label>
+        </div>
+        <div class="field">
+          <label for="settings-category">Category name</label>
+          <input type="text" id="settings-category" autocomplete="off" />
+        </div>
+        <p class="sub" style="margin:8px 0 0">Torrents already in another category are not moved.</p>
+      </div>
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+        <span class="status-msg" id="settings-msg" role="status" aria-live="polite"></span>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="ghost" id="settings-cancel">Cancel</button>
+        <button type="button" class="primary" id="settings-save">Save connection</button>
+      </div>
+    </section>
+  </div>
   </div>
 </div>
 
