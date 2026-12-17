@@ -54,10 +54,10 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 - Private API routes require `API_TOKEN` by default. The browser uses a short-lived, one-use SSE ticket instead of putting the long-lived token in the event-stream URL.
 - Public status and events are redacted: no filesystem paths, infohashes, torrent names, settings, or host free-disk capacity. Contribution aggregates, rates, and pause/limit aggregates remain so `/view` can show impact without the control panel.
 
-### Share your impact & support Anna's Archive
+### Share your impact
 - **Share buttons** for X, Bluesky, Mastodon, Reddit, Telegram, WhatsApp, Facebook, LinkedIn, Email, and copy — plus the native share sheet where available. The message uses rounded factual numbers from your contribution.
 - With `PUBLIC_URL` set, share links can point to a **read-only `/view` page** showing community impact without the control panel or private torrent details. The server bakes `class="view-mode"` into the HTML so CSS hides private chrome even before JavaScript runs; the public API still serves a redacted snapshot.
-- **Donate to Anna's Archive** stays in the header.
+- The header no longer has a **Donate to Anna's Archive** link: Anna's Archive went offline on 2026-12-16 and its domains could pass to someone else.
 
 ---
 
@@ -325,7 +325,7 @@ The entrypoint recursively `chown`s `$DATA_DIR/content` so resumed downloads rem
 - [x] Anna's Archive totals → progress-weighted coverage percentage
 - [x] Dashboard UI with live metric cards, coverage bar, compact controls, and SSE
 - [x] API token authentication, Bearer support, redacted public endpoints, and SSE tickets
-- [x] Multi-network sharing + Donate to Anna's Archive
+- [x] Multi-network sharing (Donate link removed in 1.2.1, Anna's Archive is offline)
 - [x] Read-only vantage page (`/view`)
 - [x] Content to add flow, impact summary, global pause/resume, and upload/download limits
 - [x] Safe download destinations, Windows folder picker, and Docker storage allowlist

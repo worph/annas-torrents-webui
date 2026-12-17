@@ -135,13 +135,6 @@
     background: var(--panel-2); border: 1px solid var(--line); color: var(--fg);
   }
   .icon-btn:hover { border-color: var(--line-strong); color: var(--accent); }
-  .donate-btn {
-    display: inline-flex; align-items: center; gap: 6px;
-    background: #e0245e; color: #fff; padding: 8px 14px; border-radius: var(--radius-sm);
-    font-weight: 600; text-decoration: none; font-size: 13px; white-space: nowrap;
-    height: var(--control-h);
-  }
-  .donate-btn svg { flex-shrink: 0; fill: #fff; }
 
   /* Contribution */
   .section-title {

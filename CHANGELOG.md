@@ -6,6 +6,12 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.2.1 — 2026-12-17
+
+- Removed the header's **Donate to Anna's Archive** link (`annas-archive.pk/donate`):
+  Anna's Archive is offline and says it cannot receive donations, and the domain
+  could pass to someone else.
+
 ## 1.2.0 — 2026-12-17
 
 - **Own tracker scrape**: once a day the app asks each torrent's UDP tracker
