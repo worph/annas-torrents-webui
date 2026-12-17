@@ -40,6 +40,10 @@ MARGIN_BYTES = 2 * 1000**3
 MAX_ADDS_PER_PASS = 25
 # Ignore room smaller than this (avoids adding one tiny torrent every minute).
 MIN_ROOM_BYTES = 1 * 1000**3
+# Give space back only past the budget plus this band (max of 1 GB and 1% of the
+# budget): a budget filled exactly would otherwise flip-flop with every byte that
+# other programs write, removing a torrent one minute and adding one the next.
+EVICT_SLACK_PCT = 1.0
 
 state: dict = {
     "mode": DEFAULT_MODE,
@@ -153,11 +157,12 @@ def compute_usage(
     free = max(0, int(free))
     effective = free + cache
     limit = int(effective * pct / 100.0)
+    slack = max(MIN_ROOM_BYTES, int(limit * EVICT_SLACK_PCT / 100.0))
     out.update(
         free_bytes=free,
         effective_free_bytes=effective,
         limit_bytes=limit,
-        over_limit=committed > limit,
+        over_limit=committed > limit + slack,
     )
     return out
 

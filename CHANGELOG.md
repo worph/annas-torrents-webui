@@ -6,6 +6,12 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.3.1 — 2026-12-17
+
+- Dynamic mode gives space back only once over budget by more than 1% of it
+  (at least 1 GB). A budget filled exactly no longer flip-flops (remove one
+  torrent, add one back) with every byte other programs write.
+
 ## 1.3.0 — 2026-12-17
 
 - **Use free space** (new default): keeps a share of the disk's free space (70%)

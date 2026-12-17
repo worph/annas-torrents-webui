@@ -87,6 +87,15 @@ class EvictionTests(unittest.TestCase):
         u = autofill.compute_usage(rows, 0, 50, {})  # limit 30, committed 60
         self.assertEqual(autofill.pick_evictions(rows, u, {}, list_sizes={}), ["b" * 40])
 
+    def test_small_drift_over_budget_is_not_over(self):
+        # Budget filled exactly, then other programs write 100 MB: no flip-flop.
+        rows = [t("a", 70 * GB)]
+        u = autofill.compute_usage(rows, 30 * GB - 100 * 1000**2, 70, {})
+        self.assertGreater(u["committed_bytes"], u["limit_bytes"])
+        self.assertFalse(u["over_limit"])
+        self.assertEqual(autofill.pick_evictions(rows, u, {"a" * 40: 9}, list_sizes={}), [])
+        self.assertEqual(autofill.room_bytes(u), 0)
+
     def test_nothing_when_under(self):
         rows = [t("a", GB)]
         u = autofill.compute_usage(rows, 100 * GB, 70, {})
