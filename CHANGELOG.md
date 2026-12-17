@@ -6,6 +6,13 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.2.3 — 2026-12-17
+
+- `BEHIND_AUTH_GATE=1`: when a login gate (SSO / AppShield) is the only way to
+  reach the app, it is the authentication; no `API_TOKEN` to paste in Settings.
+- State-changing API requests sent by a browser from another site are refused
+  (`403`), checked with `Sec-Fetch-Site`, else `Origin`, in every mode.
+
 ## 1.2.2 — 2026-12-17
 
 - Share messages no longer end with an `annas-archive.pk` link (used when no

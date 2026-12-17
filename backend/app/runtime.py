@@ -13,7 +13,7 @@ import time
 from fastapi import HTTPException
 
 from . import settings, storage
-from .auth import ALLOW_UNAUTHENTICATED_API, auth_configured
+from .auth import ALLOW_UNAUTHENTICATED_API, BEHIND_AUTH_GATE, auth_configured
 from .metrics import CoverageIndex
 from . import scrape
 from .session import create_session
@@ -30,7 +30,9 @@ FRONTEND_DIR = os.environ.get("FRONTEND_DIR", "/app/frontend")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 # Reuse auth flags (do not re-parse env here — `not x in set` is easy to misread).
 if not auth_configured() and not ALLOW_UNAUTHENTICATED_API:
-    log.error("API_TOKEN is empty; private APIs are disabled (set API_TOKEN or explicitly opt into local unauthenticated mode)")
+    log.error("API_TOKEN is empty; private APIs are disabled (set API_TOKEN, or BEHIND_AUTH_GATE=1 when a login gate fronts the app)")
+elif BEHIND_AUTH_GATE and not auth_configured():
+    log.info("BEHIND_AUTH_GATE=1: the login gate in front authenticates requests; no API token")
 
 # TORRENT_BACKEND=libtorrent (default) | qbittorrent — overridable in Settings UI.
 TORRENT_BACKEND_ENV = os.environ.get("TORRENT_BACKEND", "libtorrent")

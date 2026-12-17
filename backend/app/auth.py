@@ -1,4 +1,12 @@
-"""API token auth and public (/view) snapshot redaction."""
+"""API auth, cross-site request check, and public (/view) snapshot redaction.
+
+Two ways to run:
+- standalone: API_TOKEN protects the private API (pasted once in Settings);
+- behind a login gate (BEHIND_AUTH_GATE=1): the gate in front authenticates
+  every request, so no token is needed. ALLOW_UNAUTHENTICATED_API=1 is the same
+  switch, meant for trusted local development.
+Either way, state-changing requests from another site are refused.
+"""
 
 from __future__ import annotations
 
@@ -6,17 +14,24 @@ import os
 import secrets
 import time
 from typing import Callable
+from urllib.parse import urlsplit
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+_TRUE_VALUES = frozenset({"1", "true", "yes"})
+
+
+def _env_flag(name: str) -> bool:
+    return (os.environ.get(name) or "").strip().lower() in _TRUE_VALUES
+
+
 API_TOKEN = (os.environ.get("API_TOKEN") or "").strip()
-ALLOW_UNAUTHENTICATED_API = (os.environ.get("ALLOW_UNAUTHENTICATED_API") or "").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-}
+BEHIND_AUTH_GATE = _env_flag("BEHIND_AUTH_GATE")
+ALLOW_UNAUTHENTICATED_API = _env_flag("ALLOW_UNAUTHENTICATED_API") or BEHIND_AUTH_GATE
+
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 # Paths that never require a token.
 _PUBLIC_PREFIXES = ("/api/public/",)
@@ -74,6 +89,44 @@ def _sse_ticket_ok(request: Request) -> bool:
     return bool(expires and expires > time.monotonic())
 
 
+def _origin_hosts(request: Request) -> set[str]:
+    """Hosts this request may legitimately come from (lower-case host[:port])."""
+    hosts: set[str] = set()
+    for name in ("host", "x-forwarded-host"):
+        for value in (request.headers.get(name) or "").split(","):
+            if value.strip():
+                hosts.add(value.strip().lower())
+    for url in (os.environ.get("PUBLIC_URL") or "").replace(",", " ").split():
+        netloc = urlsplit(url).netloc.lower()
+        if netloc:
+            hosts.add(netloc)
+    return hosts
+
+
+def is_cross_site(request: Request) -> bool:
+    """True for a browser request another site triggered (CSRF).
+
+    Browsers send Sec-Fetch-Site on every fetch; older ones send Origin on
+    POST. A request with neither (curl, scripts) is not a browser forgery.
+    """
+    site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if site:
+        return site not in {"same-origin", "none"}
+    origin = (request.headers.get("origin") or "").strip().lower()
+    if not origin:
+        return False
+    if origin == "null":
+        return True
+    netloc = urlsplit(origin).netloc
+    if not netloc:
+        return True
+    hosts = _origin_hosts(request)
+    # Compare with and without default ports.
+    bare = {h.rsplit(":", 1)[0] if h.endswith((":80", ":443")) else h for h in hosts}
+    n = netloc.rsplit(":", 1)[0] if netloc.endswith((":80", ":443")) else netloc
+    return n not in bare
+
+
 def _is_public_path(path: str) -> bool:
     import posixpath
 
@@ -95,6 +148,12 @@ class ApiTokenMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         if _is_public_path(path) or not path.startswith("/api/"):
             return await call_next(request)
+        if request.method.upper() in _UNSAFE_METHODS and is_cross_site(request):
+            return JSONResponse(
+                {"detail": "cross-site request refused"},
+                status_code=403,
+                headers={"Cache-Control": "no-store"},
+            )
         if not API_TOKEN and not ALLOW_UNAUTHENTICATED_API:
             return JSONResponse(
                 {"detail": "API_TOKEN must be configured"},

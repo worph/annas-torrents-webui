@@ -37,6 +37,7 @@ services:
       - API_TOKEN=${API_TOKEN:-}
       # Development-only escape hatch; leave empty for authenticated APIs.
       - ALLOW_UNAUTHENTICATED_API=${ALLOW_UNAUTHENTICATED_API:-}
+      - BEHIND_AUTH_GATE=${BEHIND_AUTH_GATE:-}
       - TRUST_PROXY_HEADERS=${TRUST_PROXY_HEADERS:-}
       # Set CONTENT_CHOWN=0 to skip recursive chown of large content binds.
       - CONTENT_CHOWN=${CONTENT_CHOWN:-1}

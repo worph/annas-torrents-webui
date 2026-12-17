@@ -246,7 +246,11 @@ These endpoints are intentionally public and redacted where applicable:
 
 `/api/healthz` is a public liveness probe (process up). `/api/health` is a readiness endpoint: it reports backend and authentication readiness and returns `503` when either is not ready. The container HEALTHCHECK uses `/api/healthz` so an empty `API_TOKEN` does not mark the container unhealthy forever.
 
-For a trusted local development instance without a token, set `ALLOW_UNAUTHENTICATED_API=1`. Do not use that setting on an exposed service.
+**Behind a login gate.** When the app is only reachable through a gate that already signs users in (SSO, AppShield, an authenticating reverse proxy) and its port is not published, leave `API_TOKEN` empty and set `BEHIND_AUTH_GATE=1`: the gate is the authentication, and nobody has to paste a token. The Yundera store entry runs this way.
+
+For a trusted local development instance without a token, set `ALLOW_UNAUTHENTICATED_API=1`. Do not use either setting on a service anyone can reach directly.
+
+In every mode, a state-changing request (`POST`/`PUT`/`PATCH`/`DELETE`) that a browser sends from another site (`Sec-Fetch-Site`, or else `Origin`, does not match) is refused with `403`, so a signed-in session cannot be driven by a malicious page.
 
 ### Ports & volume
 
@@ -274,6 +278,7 @@ For a trusted local development instance without a token, set `ALLOW_UNAUTHENTIC
 | `QBIT_SAVE_PATH` | *(empty)* | Default save path as qBittorrent sees it; empty means use qBittorrent's own default |
 | `PUBLIC_URL` | *(unset)* | Public base URL used to create `/view` share links |
 | `API_TOKEN` | *(unset)* | Required for private APIs by default; use a long random value |
+| `BEHIND_AUTH_GATE` | *(unset)* | `1` when a login gate in front authenticates every request and is the only way in: private APIs work without `API_TOKEN` |
 | `ALLOW_UNAUTHENTICATED_API` | *(unset)* | Development-only escape hatch; `1`, `true`, or `yes` permits private APIs without `API_TOKEN` |
 | `TRUST_PROXY_HEADERS` | *(unset)* | When `1`/`true`/`yes`, public SSE caps use the first `X-Forwarded-For` hop (only behind a trusted proxy) |
 | `TORRENT_LIST_URL` | *(unset)* | Optional HTTPS URL of a full torrent list in Anna's Archive `torrents.json` shape (plain or gzipped). Checked at most daily; a good copy is saved to `DATA_DIR/torrent-list.json.gz`. Without it the app uses the snapshot bundled in the image (2026-12-10) |
@@ -353,7 +358,7 @@ Responses include a minimal Content-Security-Policy plus `X-Frame-Options: DENY`
 Before publishing the UI or `/view` beyond localhost, walk this checklist:
 
 1. **Bind** — keep the default `127.0.0.1` publish (or bind the reverse proxy only). Do not set Compose/`-p` to `0.0.0.0` unless you intend internet exposure.
-2. **Token** — set a long random `API_TOKEN`. Never set `ALLOW_UNAUTHENTICATED_API=1` on an exposed host.
+2. **Token** — set a long random `API_TOKEN`, or `BEHIND_AUTH_GATE=1` if a login gate is the only way in. Never set `ALLOW_UNAUTHENTICATED_API=1` on an exposed host.
 3. **HTTPS** — terminate TLS at the reverse proxy; do not send the API token over plain HTTP on untrusted networks.
 4. **Understand `/view`** — public pages reveal that you seed, approximate contribution size, live rates, and pause/limit aggregates. They do **not** hide the fact that a seedbox exists. Do not treat “share your contribution” as anonymity.
 5. **BT ports** — publishing `6881` (libtorrent overlay) is separate from the WebUI port. Opening BT is intentional swarm participation; opening `8090` is control-plane risk.
