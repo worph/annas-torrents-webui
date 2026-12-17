@@ -6,6 +6,11 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.2.2 — 2026-12-17
+
+- Share messages no longer end with an `annas-archive.pk` link (used when no
+  `/view` link is configured); the README drops its two links to that domain.
+
 ## 1.2.1 — 2026-12-17
 
 - Removed the header's **Donate to Anna's Archive** link (`annas-archive.pk/donate`):

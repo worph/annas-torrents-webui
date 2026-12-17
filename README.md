@@ -1,6 +1,6 @@
 # annas-torrents-webui
 
-A web interface for [**annas-torrents**](https://github.com/cparthiv/annas-torrents) — turning the CLI-only tool for seeding [Anna's Archive](https://annas-archive.pk) into a dashboard for selecting, seeding, monitoring, and sharing a contribution from your browser.
+A web interface for [**annas-torrents**](https://github.com/cparthiv/annas-torrents) — turning the CLI-only tool for seeding Anna's Archive into a dashboard for selecting, seeding, monitoring, and sharing a contribution from your browser.
 
 > Anna's Archive is the largest open library in human history. It stays alive because volunteers seed its torrents. This project makes it easy to **choose how much you contribute, watch what you're actually sharing, and show it off.**
 
@@ -369,7 +369,7 @@ Docker/Linux builds use POSIX `openat`-style deletes. A **native Windows** backe
 
 - Built on top of [**cparthiv/annas-torrents**](https://github.com/cparthiv/annas-torrents).
 - Maintained at [**worph/annas-torrents-webui**](https://github.com/worph/annas-torrents-webui).
-- For the benefit of [**Anna's Archive**](https://annas-archive.pk) and everyone who keeps it alive.
+- For the benefit of **Anna's Archive** and everyone who keeps it alive.
 
 ## License
 

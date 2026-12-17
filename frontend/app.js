@@ -1532,8 +1532,6 @@ function shareLanding() {
   return publicBase ? publicBase + "/view" : "";
 }
 
-const ANNA_HOME = "https://annas-archive.pk/";
-
 function shareContent() {
   const c = latestCoverage;
   // Share only indexed contribution — never fall back to unverified local bytes.
@@ -1550,14 +1548,14 @@ function shareContent() {
   return { title, text, url };
 }
 
-/** Clipboard text: impact + Anna's Archive home only (not /view). */
+/** Clipboard text: impact only (not /view). No Anna's Archive link: the site is offline. */
 function copyShareText() {
-  return shareContent().text + ": " + ANNA_HOME;
+  return shareContent().text + ".";
 }
 
 function shareBlob() {
   const c = shareContent();
-  return c.url ? c.text + ".\n\n" + c.url : c.text + ": " + ANNA_HOME;
+  return c.url ? c.text + ".\n\n" + c.url : c.text + ".";
 }
 
 const enc = encodeURIComponent;
