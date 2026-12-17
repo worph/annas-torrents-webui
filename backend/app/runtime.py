@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from . import settings, storage
 from .auth import ALLOW_UNAUTHENTICATED_API, BEHIND_AUTH_GATE, auth_configured
 from .metrics import CoverageIndex
-from . import scrape
+from . import autofill, scrape
 from .session import create_session
 from .torrent_list import default_list
 
@@ -286,6 +286,7 @@ def _build_snapshot(sess=None, provision=None) -> dict:
             },
             "provision": provision,
             "controls": sess.controls_state(),
+            "usage": autofill.snapshot_usage(torrents, g),
             "connection": connection,
         }
     except Exception as e:  # noqa: BLE001

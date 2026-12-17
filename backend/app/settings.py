@@ -246,6 +246,10 @@ def apply_patch(cur: dict, patch: dict) -> dict:
             raise ValueError("qbit_pass must be a string")
     # Strip any legacy qbit_pass even when another setting is being saved.
     out.pop("qbit_pass", None)
+    # Contribution keys arrive pre-validated by autofill.validate_patch.
+    for key in ("contribution_mode", "free_space_pct", "autofill_include_unseeded", "autofill_collections"):
+        if key in patch:
+            out[key] = patch[key]
 
     return out
 

@@ -706,6 +706,7 @@ function render(s) {
     $("imp-pct").textContent = "loading…";
   }
   lastImpactBytes = displayBytes;
+  renderContribution(s.usage);
   const listInfo = c.list;
   const listEl = $("list-source");
   if (listEl) {
@@ -887,9 +888,114 @@ $("preallocate").checked = storedGet(PREALLOCATE_KEY) === "1";
 $("preallocate").addEventListener("change", () => {
   storedSet(PREALLOCATE_KEY, $("preallocate").checked ? "1" : "0");
 });
+// --- Contribution mode (dynamic = from free space, static = fixed amount) ---
+let contribMode = null; // server's mode, once known
+let contribSaving = false;
+
+function applyContribMode(mode) {
+  contribMode = mode;
+  $("mode-dynamic").checked = mode === "dynamic";
+  $("mode-static").checked = mode === "static";
+  $("dynamic-block").hidden = mode !== "dynamic";
+  $("static-block").hidden = mode !== "static";
+}
+
+/** One line, meta-share's wording: "using X · Y free · budget Z (N% used, P% of free space)". */
+function usageText(u) {
+  if (!u) return "";
+  const cache = Number(u.cache_bytes) || 0;
+  const committed = Number(u.committed_bytes) || 0;
+  let text = "using " + fmtBytes(cache);
+  if (committed > cache) text += ` (${fmtBytes(committed)} when complete)`;
+  text += " · " + (u.free_bytes == null ? "free space unknown" : fmtBytes(u.free_bytes) + " free");
+  if (u.mode === "dynamic" && u.limit_bytes != null) {
+    const limit = Number(u.limit_bytes) || 0;
+    const used = limit > 0 ? Math.min(100, Math.round((committed / limit) * 100)) : 100;
+    text += ` · budget ${fmtBytes(limit)} (${used}% used, ${Math.round(Number(u.threshold_pct))}% of free space)`;
+    if (u.over_limit) text += " — giving space back";
+  }
+  return text;
+}
+
+function renderContribution(u) {
+  const line = $("usage-line");
+  if (!u) {
+    line.hidden = true;
+    return;
+  }
+  if (!contribSaving && u.mode && u.mode !== contribMode) {
+    const first = contribMode === null;
+    applyContribMode(u.mode);
+    if (first) {
+      $("free_pct").value = String(Math.round(Number(u.threshold_pct) || 70));
+      if (u.mode === "dynamic") $("include_unseeded").checked = !!u.include_unseeded;
+    }
+  }
+  line.textContent = usageText(u);
+  line.classList.toggle("over", !!u.over_limit && u.mode === "dynamic");
+  line.hidden = false;
+  const st = $("autofill-status");
+  if (st) st.textContent = u.mode === "dynamic" && u.autofill ? "Status: " + (u.autofill.message || "–") : "";
+}
+
+async function saveContribution(patch, okMsg) {
+  const msg = $("dynamic-msg");
+  const generation = connectGeneration;
+  contribSaving = true;
+  msg.classList.remove("error", "ok");
+  msg.textContent = "Saving…";
+  try {
+    const r = await apiFetch("/api/contribution", { method: "PUT", body: JSON.stringify(patch) });
+    if (!stillCurrent(generation)) return false;
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.ok === false) throw new Error(formatApiDetail(data.detail, "Could not save."));
+    applyContribMode(data.mode);
+    $("free_pct").value = String(Math.round(Number(data.free_space_pct) || 70));
+    msg.textContent = okMsg || "Saved";
+    msg.classList.add("ok");
+    return true;
+  } catch (err) {
+    if (!stillCurrent(generation)) return false;
+    msg.textContent = err && err.message ? err.message : "Could not save.";
+    msg.classList.add("error");
+    return false;
+  } finally {
+    contribSaving = false;
+  }
+}
+
+for (const id of ["mode-dynamic", "mode-static"]) {
+  $(id).addEventListener("change", async (e) => {
+    const mode = e.target.value;
+    const prev = contribMode;
+    applyContribMode(mode);
+    const patch = mode === "dynamic"
+      ? { mode, include_unseeded: !!$("include_unseeded").checked }
+      : { mode };
+    if (!(await saveContribution(patch, mode === "dynamic" ? "Using free space" : "Fixed amount"))) {
+      if (prev) applyContribMode(prev);
+    }
+  });
+}
+
+$("dynamic-save-btn").addEventListener("click", () => {
+  const pct = parseFloat($("free_pct").value);
+  if (!(pct >= 1 && pct <= 95)) {
+    $("dynamic-msg").textContent = "Enter a share between 1 and 95 %.";
+    $("dynamic-msg").classList.add("error");
+    return;
+  }
+  saveContribution({
+    mode: "dynamic",
+    free_space_pct: pct,
+    include_unseeded: !!$("include_unseeded").checked,
+  });
+});
+
 $("include_unseeded").checked = storedGet(UNSEEDED_KEY) === "1";
 $("include_unseeded").addEventListener("change", () => {
   storedSet(UNSEEDED_KEY, $("include_unseeded").checked ? "1" : "0");
+  if (contribMode === "dynamic") saveContribution({ include_unseeded: !!$("include_unseeded").checked });
 });
 
 $("browse-btn").addEventListener("click", async () => {

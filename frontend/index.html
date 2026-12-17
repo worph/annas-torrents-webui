@@ -33,6 +33,39 @@
   <section class="card" id="provision-card">
     <h2 class="section-title">Contribute</h2>
     <form id="provision-form">
+      <div class="mode-switch" role="radiogroup" aria-label="How much to contribute">
+        <label class="check-row" for="mode-dynamic">
+          <input type="radio" name="contrib-mode" id="mode-dynamic" value="dynamic" />
+          <span>
+            Use free space
+            <span class="hint" style="display:block">Keeps a share of the disk's free space filled with the least-seeded torrents, and gives space back (best-seeded first) when the disk fills up.</span>
+          </span>
+        </label>
+        <label class="check-row" for="mode-static">
+          <input type="radio" name="contrib-mode" id="mode-static" value="static" />
+          <span>
+            Fixed amount
+            <span class="hint" style="display:block">Adds a set amount once, then only seeds.</span>
+          </span>
+        </label>
+      </div>
+      <div id="dynamic-block" hidden>
+        <div class="contrib-row">
+          <div class="field field-content">
+            <label for="free_pct">Share of free space</label>
+            <div class="input-unit">
+              <input type="number" id="free_pct" min="1" max="95" step="1" value="70" />
+              <span class="unit">%</span>
+            </div>
+          </div>
+          <div class="contrib-actions">
+            <button type="button" class="primary" id="dynamic-save-btn">Save</button>
+            <span class="status-msg" id="dynamic-msg" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+        <p class="sub" style="margin:10px 0 0" id="autofill-status"></p>
+      </div>
+      <div id="static-block" hidden>
       <div class="contrib-row">
         <div class="field field-content">
           <label for="max_tb">Content to add (TB)</label>
@@ -50,6 +83,8 @@
       <p class="sub" style="margin:10px 0 0">
         Approximate torrent content to download and add. On reaching this amount, adding stops — seeding continues.
       </p>
+      </div>
+      <p class="hint usage-line" id="usage-line" title="Disk use of this app's torrents, measured like meta-share's seed cache" hidden></p>
       <details class="advanced" id="advanced">
         <summary>Advanced</summary>
         <div class="advanced-body">

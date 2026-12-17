@@ -7,6 +7,13 @@ import math
 from pydantic import BaseModel, Field, field_validator
 
 
+class ContributionRequest(BaseModel):
+    mode: str | None = None  # dynamic | static
+    free_space_pct: float | None = None
+    include_unseeded: bool | None = None
+    collections: list[str] | None = None
+
+
 class ProvisionRequest(BaseModel):
     max_tb: float = Field(gt=0, le=30)
     collections: list[str] | None = None  # filter by "top_level/group" keys; None = all

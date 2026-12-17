@@ -109,7 +109,9 @@ jobs:
             tests/test_local_list.py \
             backend/app/scrape.py \
             tests/test_scrape.py \
-            tests/test_auth_gate.py
+            tests/test_auth_gate.py \
+            backend/app/autofill.py \
+            tests/test_autofill.py
           test -f docker-entrypoint.sh
           ! grep -U $'\r' docker-entrypoint.sh
       - name: Compose config validates

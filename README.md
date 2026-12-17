@@ -29,7 +29,11 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 ## Features
 
 ### Parametrize your contribution
-- Set **Content to add** in decimal TB/GB units (up to `30 TB`; e.g. `0.05 TB` = `50.00 GB`). This is how much torrent *content* to select and add, not a promised upload amount.
+- Two modes, switched at the top of **Contribute**:
+  - **Use free space** (default): the app keeps a share of the disk's free space (70% by default) filled with the least-seeded torrents, and gives space back when the disk fills up with other things, removing the **best-seeded** complete torrents first (the ones the swarm misses least). It runs by itself every minute; **Pause download** pauses the adding.
+  - **Fixed amount**: you set how much to add, it adds that once, then only seeds.
+- The disk line under Contribute uses meta-share's figures: `using X (Y when complete) · Z free · budget B (N% used, P% of free space)`. The budget is `P% × (free space + what the app holds)`, i.e. free space as if the app held nothing, so it does not move as torrents are added or removed. A torrent counts at its full size from the moment it is added, and the last 2 GB of real free space are never handed out.
+- In **Fixed amount**, set **Content to add** in decimal TB/GB units (up to `30 TB`; e.g. `0.05 TB` = `50.00 GB`). This is how much torrent *content* to select and add, not a promised upload amount.
 - One click fetches the prioritized torrent list from Anna's Archive and starts seeding with embedded **libtorrent** or an existing **qBittorrent** instance.
 - Selection runs locally over the full torrent list (bundled snapshot, saved copy, or an optional `TORRENT_LIST_URL`), so it works without Anna's Archive's servers. Torrents are added by magnet link; their metadata comes from the swarm and is saved once received, after its infohash is checked.
 - Seeder counts stay current: the app scrapes the trackers itself once a day (UDP, BEP 15) and uses those counts instead of the list's frozen ones. **Include unseeded torrents** (Advanced) also picks torrents nobody seeds right now.
@@ -75,7 +79,7 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
          (embedded session seeds)                         (Web API → your qBittorrent)
 ```
 
-1. **Choose Content to add** — how much torrent content to select, then optionally choose an Advanced download destination.
+1. **Choose how much** — *Use free space* (a share of the disk, kept filled and given back automatically) or *Fixed amount* (Content to add, once); optionally an Advanced download destination.
 2. **Resolve a destination** — the backend accepts only configured roots, selected folders, or destinations already associated with active torrents.
 3. **Select** — the backend ranks the full torrent list locally with the same scoring Anna's Archive's `generate_torrents` used (least seeded per byte first, with a little randomness so volunteers spread out), skipping torrents you already seed.
 4. **Add by magnet** — each pick is added by magnet link. Metadata arrives from peers and the DHT; once it does, the app checks its infohash and saves it under `DATA_DIR/torrents` so restarts work like before.
@@ -282,6 +286,8 @@ In every mode, a state-changing request (`POST`/`PUT`/`PATCH`/`DELETE`) that a b
 | `ALLOW_UNAUTHENTICATED_API` | *(unset)* | Development-only escape hatch; `1`, `true`, or `yes` permits private APIs without `API_TOKEN` |
 | `TRUST_PROXY_HEADERS` | *(unset)* | When `1`/`true`/`yes`, public SSE caps use the first `X-Forwarded-For` hop (only behind a trusted proxy) |
 | `TORRENT_LIST_URL` | *(unset)* | Optional HTTPS URL of a full torrent list in Anna's Archive `torrents.json` shape (plain or gzipped). Checked at most daily; a good copy is saved to `DATA_DIR/torrent-list.json.gz`. Without it the app uses the snapshot bundled in the image (2026-12-10) |
+| `CONTRIBUTION_MODE` | `dynamic` | `dynamic` (use free space) or `static` (fixed amount); the choice in the UI (saved in `settings.json`) wins |
+| `FREE_SPACE_PCT` | `70` | Dynamic mode: share of free space to fill (1–95); the UI value wins |
 | `TRACKER_SCRAPE` | `1` | Daily UDP tracker scrape of every listed torrent (about 250 requests, a minute or two); results in `DATA_DIR/scrape.json`. Set `0` to use only the list's own seed counts |
 | `CONTENT_CHOWN` | `1` | Entrypoint recursively `chown`s `$DATA_DIR/content`; set `0` to skip the walk on large binds |
 

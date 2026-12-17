@@ -159,6 +159,10 @@
   }
   .contrib-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .status-msg { color: var(--muted); font-size: 13px; }
+  .mode-switch { display: flex; gap: var(--space-3, 12px); flex-wrap: wrap; margin-bottom: 12px; }
+  .mode-switch .check-row { flex: 1 1 240px; }
+  .usage-line { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+  .usage-line.over { color: var(--danger); }
   .status-msg.error { color: var(--danger); }
   .status-msg.ok { color: var(--accent); }
   .provision-detail {

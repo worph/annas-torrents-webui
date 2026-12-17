@@ -12,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import runtime as rt
 from .auth import ApiTokenMiddleware, SecurityHeadersMiddleware, auth_required
-from .routes import controls, health, provision, settings_routes, space, status, storage, torrents
+from . import autofill
+from .routes import contribution, controls, health, provision, settings_routes, space, status, storage, torrents
 from .schemas import (  # noqa: F401 — re-export for tests
     ProvisionRequest,
     RateLimitRequest,
@@ -53,6 +54,7 @@ async def lifespan(_app: FastAPI):
     rt._bg_tasks.append(asyncio.create_task(rt.coverage_index.refresh()))
     rt._bg_tasks.append(asyncio.create_task(rt._background_loop()))
     rt._bg_tasks.append(asyncio.create_task(rt._snapshot_loop()))
+    rt._bg_tasks.append(asyncio.create_task(autofill.loop()))
     yield
     if rt._provision_task and not rt._provision_task.done():
         rt._provision_task.cancel()
@@ -98,6 +100,7 @@ app.include_router(provision.router)
 app.include_router(controls.router)
 app.include_router(settings_routes.router)
 app.include_router(torrents.router)
+app.include_router(contribution.router)
 
 
 def _bake_view_mode_html(html: str) -> str:

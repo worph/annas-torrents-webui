@@ -6,6 +6,17 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.3.0 — 2026-12-17
+
+- **Use free space** (new default): keeps a share of the disk's free space (70%)
+  filled with the least-seeded torrents and gives space back, best-seeded first,
+  when the disk fills up. Same budget as meta-share's seed cache:
+  `limit = pct × (free + on disk)`. Checked every minute; Pause download pauses it.
+- **Fixed amount**: the previous behaviour, one switch away.
+- A disk line under Contribute shows meta-share's figures (using, free, budget,
+  % used, % of free space); `/api/status` carries them under `usage`.
+- `GET/PUT /api/contribution`; env `CONTRIBUTION_MODE`, `FREE_SPACE_PCT`.
+
 ## 1.2.4 — 2026-12-17
 
 - The container's startup warning about an empty `API_TOKEN` no longer fires
