@@ -101,7 +101,10 @@ jobs:
             frontend/logic.mjs \
             backend/app/runtime.py \
             backend/app/schemas.py \
-            backend/app/routes/health.py
+            backend/app/routes/health.py \
+            backend/app/torrent_list.py \
+            backend/app/snapshot/torrents-2026-12-10.json.gz \
+            tests/test_local_list.py
           test -f docker-entrypoint.sh
           ! grep -U $'\r' docker-entrypoint.sh
       - name: Compose config validates

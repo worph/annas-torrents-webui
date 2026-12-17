@@ -1,8 +1,9 @@
 """Coverage computation: how much of Anna's Archive are we seeding?
 
 Both the numerator (what we seed) and denominator (the whole archive) come from
-the same generate_torrents endpoint, keyed by ``data_size``. The full index is
-cached in memory and refreshed lazily.
+the full torrent list (:mod:`app.torrent_list`), keyed by ``data_size``. The
+denominator counts every current, released torrent (not obsolete, not
+embargoed), including unseeded ones: those are the most at risk.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import logging
 import math
 import time
 
-from .selection import FULL_INDEX_TB, TorrentEntry, fetch_torrent_list
+from .selection import TorrentEntry
 
 log = logging.getLogger("metrics")
 
@@ -41,7 +42,9 @@ class CoverageIndex:
         if not force and self._entries and (now - self._fetched_at) < _CACHE_TTL:
             return
         try:
-            entries = await fetch_torrent_list(FULL_INDEX_TB)
+            from .torrent_list import default_list
+
+            entries = [e for e in await default_list().get() if e.in_archive]
         except Exception as e:  # noqa: BLE001
             log.warning("coverage index refresh failed: %s", e)
             return

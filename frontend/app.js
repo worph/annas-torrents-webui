@@ -705,6 +705,17 @@ function render(s) {
     $("imp-pct").textContent = "loading…";
   }
   lastImpactBytes = displayBytes;
+  const listInfo = c.list;
+  const listEl = $("list-source");
+  if (listEl) {
+    if (listInfo && listInfo.as_of) {
+      const from = { snapshot: "bundled snapshot", cache: "saved list", url: "list URL" }[listInfo.source] || listInfo.source;
+      listEl.textContent = `Torrent list: ${from}, seed counts as of ${listInfo.as_of}`;
+      listEl.hidden = false;
+    } else {
+      listEl.hidden = true;
+    }
+  }
   flashIfChanged($("imp-torrents"), String(g.num_torrents ?? "–"));
   if (publicMode) {
     $("imp-torrents-hint").textContent = "Active torrents";
@@ -725,7 +736,6 @@ function render(s) {
     const phase = String(p.phase || "working");
     const phaseLabel = {
       selecting: "Selecting torrents",
-      downloading: "Downloading metadata",
       adding: "Adding torrents",
       working: "Working",
     }[phase] || phase;

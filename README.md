@@ -20,6 +20,8 @@ That works, but it is opaque. Once the torrents are seeding you have no easy vie
 - How many peers are relying on your copy
 - Which torrents can be removed safely when space is tight
 
+> **Anna's Archive went offline on 2026-12-16.** The torrents live on in the BitTorrent swarm, so this app now selects from a torrent list snapshot taken on 2026-12-10 (see `backend/app/snapshot/`) and adds torrents by magnet link. No Anna's Archive server is needed.
+
 This web UI wraps the same torrent-selection logic in a dashboard that **parametrizes the contribution, validates metadata, manages either supported torrent backend, surfaces live metrics, and lets you share your impact.**
 
 ---
@@ -29,7 +31,7 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 ### Parametrize your contribution
 - Set **Content to add** in decimal TB/GB units (up to `30 TB`; e.g. `0.05 TB` = `50.00 GB`). This is how much torrent *content* to select and add, not a promised upload amount.
 - One click fetches the prioritized torrent list from Anna's Archive and starts seeding with embedded **libtorrent** or an existing **qBittorrent** instance.
-- The selection flow falls back between trusted Anna's Archive HTTPS mirrors, downloads metadata with size limits, validates bencoded torrent data, and verifies the infohash before adding it.
+- Selection runs locally over the full torrent list (bundled snapshot, saved copy, or an optional `TORRENT_LIST_URL`), so it works without Anna's Archive's servers. Torrents are added by magnet link; their metadata comes from the swarm and is saved once received, after its infohash is checked.
 - When the requested amount is reached, the app **stops adding** and keeps seeding what you already have.
 - **I need more space** previews a deletion plan for the selected destination. It prefers large, well-seeded torrents, uses allocated/on-disk bytes for incomplete torrents (falling back to downloaded progress when allocation is unknown), avoids unknown-seed torrents, and treats torrents under `10.00 GB` as a soft keep preference.
 - Torrent removal requires explicit confirmation, validates the infohash, stays inside the torrent's save path, and reports when metadata was removed but content files could not be deleted.
@@ -74,8 +76,8 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 
 1. **Choose Content to add** — how much torrent content to select, then optionally choose an Advanced download destination.
 2. **Resolve a destination** — the backend accepts only configured roots, selected folders, or destinations already associated with active torrents.
-3. **Select** — the backend calls Anna's Archive `generate_torrents`, with mirror fallback and validated request limits.
-4. **Download metadata** — torrent URLs remain on trusted HTTPS mirrors; payload size and raw info-dictionary hashes are checked before files are stored under `DATA_DIR/torrents`.
+3. **Select** — the backend ranks the full torrent list locally with the same scoring Anna's Archive's `generate_torrents` used (least seeded per byte first, with a little randomness so volunteers spread out), skipping torrents you already seed.
+4. **Add by magnet** — each pick is added by magnet link. Metadata arrives from peers and the DHT; once it does, the app checks its infohash and saves it under `DATA_DIR/torrents` so restarts work like before.
 5. **Seed** — either the **embedded libtorrent** session (default), or **your qBittorrent** via Web API. Existing torrents are loaded on startup and resume data is saved during shutdown.
 6. **Observe** — live stats and archive coverage are streamed to the UI over authenticated SSE. Public status uses a redacted snapshot.
 7. **Share** — optional; uses factual contribution numbers and `/view` when `PUBLIC_URL` is set.
@@ -88,7 +90,7 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 |-----------|--------|
 | Frontend  | Single static page with vanilla JavaScript, CSS, fetch, local state, modals, sharing, and SSE |
 | Backend   | Python + FastAPI + Pydantic — provisioning, validation, live metrics, coverage, auth, and settings |
-| Selection | `httpx` with trusted HTTPS mirror fallback, bounded torrent downloads, bencode/infohash validation |
+| Selection | Local port of `generate_torrents` over a bundled/cached/URL torrent list; magnet adds with infohash-checked metadata |
 | Torrent   | **libtorrent** (default, embedded) **or** [qBittorrent](https://www.qbittorrent.org/) Web API |
 | Storage   | Atomic `settings.json`, safe destination matching, path-contained deletion, and resume persistence |
 | Delivery  | Debian-based Docker image; entrypoint starts as root to fix bind-mount ownership, then drops to non-root `app`; Compose override for libtorrent ports; GitHub Actions CI |
@@ -273,6 +275,7 @@ For a trusted local development instance without a token, set `ALLOW_UNAUTHENTIC
 | `API_TOKEN` | *(unset)* | Required for private APIs by default; use a long random value |
 | `ALLOW_UNAUTHENTICATED_API` | *(unset)* | Development-only escape hatch; `1`, `true`, or `yes` permits private APIs without `API_TOKEN` |
 | `TRUST_PROXY_HEADERS` | *(unset)* | When `1`/`true`/`yes`, public SSE caps use the first `X-Forwarded-For` hop (only behind a trusted proxy) |
+| `TORRENT_LIST_URL` | *(unset)* | Optional HTTPS URL of a full torrent list in Anna's Archive `torrents.json` shape (plain or gzipped). Checked at most daily; a good copy is saved to `DATA_DIR/torrent-list.json.gz`. Without it the app uses the snapshot bundled in the image (2026-12-10) |
 | `CONTENT_CHOWN` | `1` | Entrypoint recursively `chown`s `$DATA_DIR/content`; set `0` to skip the walk on large binds |
 
 Settings changed in the UI are validated before a backend switch, written atomically, and kept in `DATA_DIR/settings.json`. `QBIT_PASS` is deliberately excluded from that file, so it must be supplied again through the environment after a restart.
@@ -313,6 +316,7 @@ The entrypoint recursively `chown`s `$DATA_DIR/content` so resumed downloads rem
 ## Roadmap
 
 - [x] Backend selection module (`generate_torrents`, trusted mirror fallback, metadata validation)
+- [x] Run without Anna's Archive's servers: bundled torrent list, local selection, magnet adds
 - [x] Embedded libtorrent session for live disk/bandwidth/swarm metrics
 - [x] Optional qBittorrent Web API backend (`TORRENT_BACKEND=qbittorrent`)
 - [x] Anna's Archive totals → progress-weighted coverage percentage

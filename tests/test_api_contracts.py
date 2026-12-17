@@ -65,19 +65,17 @@ class ApiContractTests(unittest.TestCase):
         from app.main import app
 
         client = TestClient(app)
-        with mock.patch("app.routes.provision.fetch_torrent_list", side_effect=RuntimeError("mirrors down")):
+        with mock.patch("app.routes.provision.fetch_torrent_list", side_effect=RuntimeError("list unavailable")):
             r = client.get("/api/collections")
         self.assertEqual(r.status_code, 502)
 
-    def test_trusted_get_shared_by_download_helpers(self):
+    def test_list_url_fetch_uses_trusted_get(self):
         import inspect
 
-        from app import selection
+        from app import selection, torrent_list
 
-        src = inspect.getsource(selection._trusted_download)
-        self.assertIn("_trusted_get(", src)
-        src2 = inspect.getsource(selection._trusted_get_bytes)
-        self.assertIn("_trusted_get(", src2)
+        self.assertIn("_trusted_get(", inspect.getsource(selection._trusted_get_bytes))
+        self.assertIn("_trusted_get_bytes(", inspect.getsource(torrent_list.TorrentList._refresh_from_url))
 
     def test_healthz_is_public_liveness(self):
         from fastapi.testclient import TestClient

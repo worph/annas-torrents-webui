@@ -29,7 +29,6 @@ PUBLIC_URL = rt.PUBLIC_URL
 _snapshot_cache = rt._snapshot_cache
 provision_state = rt.provision_state
 _allowed_destination = rt._allowed_destination
-_unlink_unadded_torrents = rt._unlink_unadded_torrents
 _build_snapshot = rt._build_snapshot
 _available_free = provision._available_free
 _provision_task_done = provision._provision_task_done

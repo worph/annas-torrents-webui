@@ -27,7 +27,7 @@ from app.pathsafety import content_roots_overlap, safe_delete_target, shared_con
 from app.selection import (  # noqa: E402
     _torrent_content_size,
     _torrent_infohash,
-    _validate_download_url,
+    _validate_https_host,
 )
 from app.session_qbittorrent import QBittorrentSession, _qbittorrent_rate_limit  # noqa: E402
 from app.settings import _qbit_host_blocked  # noqa: E402
@@ -192,11 +192,13 @@ class SecurityHeadersTests(unittest.TestCase):
 
 
 class ProvisionTests(unittest.TestCase):
-    def test_mirror_url_rejects_untrusted_and_http(self):
+    def test_list_url_rejects_untrusted_and_http(self):
+        allowed = {"annas-archive.org"}
         with self.assertRaises(ValueError):
-            _validate_download_url("http://annas-archive.org/x.torrent")
+            _validate_https_host("http://annas-archive.org/x.json", allowed)
         with self.assertRaises(ValueError):
-            _validate_download_url("https://evil.example/x.torrent")
+            _validate_https_host("https://evil.example/x.json", allowed)
+        _validate_https_host("https://annas-archive.org/x.json", allowed)
 
     def test_redirect_off_mirror_rejected(self):
         from app.selection import _trusted_get
@@ -228,7 +230,7 @@ class ProvisionTests(unittest.TestCase):
 
         async def run():
             with self.assertRaises(ValueError):
-                await _trusted_get(FakeClient(), "https://annas-archive.org/a", 100)
+                await _trusted_get(FakeClient(), "https://annas-archive.org/a", 100, {"annas-archive.org"})
 
         asyncio.run(run())
 
@@ -258,7 +260,7 @@ class ProvisionTests(unittest.TestCase):
 
         async def run():
             with self.assertRaises(ValueError):
-                await _trusted_get(FakeClient(), "https://annas-archive.org/a", 10)
+                await _trusted_get(FakeClient(), "https://annas-archive.org/a", 10, {"annas-archive.org"})
 
         asyncio.run(run())
 
@@ -269,24 +271,6 @@ class ProvisionTests(unittest.TestCase):
         info = b"d6:lengthi42e4:name4:booke"
         self.assertEqual(_torrent_infohash(b"d4:info" + info + b"e"), hashlib.sha1(info).hexdigest())
         self.assertEqual(_torrent_content_size(raw), 42)
-
-    def test_unlink_never_removes_preexisting_torrent(self):
-        from app.main import _unlink_unadded_torrents
-
-        with tempfile.TemporaryDirectory() as td:
-            preexisting = os.path.join(td, "pre.torrent")
-            with open(preexisting, "wb") as f:
-                f.write(b"keep")
-            created = os.path.join(td, "new.torrent")
-            with open(created, "wb") as f:
-                f.write(b"drop")
-            _unlink_unadded_torrents(
-                [(preexisting, 1), (created, 1)],
-                added_paths=set(),
-                created_paths={os.path.abspath(created)},
-            )
-            self.assertTrue(os.path.exists(preexisting))
-            self.assertFalse(os.path.exists(created))
 
     def test_qbit_202_accepted_without_hash_is_not_added(self):
         sess = QBittorrentSession.__new__(QBittorrentSession)

@@ -1,44 +1,56 @@
-"""Fetch and download the Anna's Archive torrent list.
+"""Torrent entries and local selection of what to seed next.
 
-Anna's Archive does the selection server-side via the ``generate_torrents``
-endpoint: given a ``max_tb`` target it returns a JSON list, already prioritized
-by ``total_sort_score``, of the torrents most in need of seeding.
+Anna's Archive used to pick torrents server-side (``/dyn/generate_torrents``).
+It went offline on 2026-12-16, so the same algorithm now runs here, over the
+full list kept by :mod:`app.torrent_list` (bundled snapshot, cached copy, or an
+optional ``TORRENT_LIST_URL``). Torrents are added by magnet link: the
+``.torrent`` download URLs in the list pointed at Anna's Archive servers.
 
-We reuse only the *contract* of the original ``annas-torrents`` CLI (the URL,
-the ``max_tb`` param, and the mirror fallback) — not its blocking code.
+``select_torrents`` is a port of upstream ``generate_torrents_page`` in
+``allthethings/dyn/views.py`` (Anna's Archive source code, CC0).
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
-import json
-import logging
 import math
-import os
+import random
 import re
-import uuid
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
-
-log = logging.getLogger("selection")
-
-# Mirror domains, tried in order until one responds.
-MIRRORS = ["annas-archive.gl", "annas-archive.pk", "annas-archive.gd"]
 
 # A very large target used to pull the *whole* index for coverage denominators.
 FULL_INDEX_TB = 100_000
 
+# Tracker every Anna's Archive magnet carried; used when an entry has no magnet.
+DEFAULT_TRACKERS = ("udp://tracker.opentrackr.org:1337/announce",)
+
 _HEX40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _as_int(value: object, field: str) -> int:
+    try:
+        out = int(value or 0)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError) as e:
+        raise ValueError(f"torrent entry has invalid {field}") from e
+    return out
+
+
+def make_magnet(btih: str, name: str = "", trackers: tuple[str, ...] | list[str] = DEFAULT_TRACKERS) -> str:
+    """Build a v1 magnet URI from an infohash, display name and trackers."""
+    parts = [f"xt=urn:btih:{btih}"]
+    if name:
+        parts.append("dn=" + quote(name, safe=""))
+    parts.extend("tr=" + quote(t, safe=":/") for t in trackers)
+    return "magnet:?" + "&".join(parts)
 
 
 @dataclass
 class TorrentEntry:
-    """One entry from the generate_torrents JSON response."""
+    """One entry of the full torrent list (Anna's Archive ``torrents.json`` shape)."""
 
-    url: str
     display_name: str
     btih: str  # bittorrent info hash — stable join/dedup key
     data_size: int  # actual content size in bytes (what we download & seed)
@@ -47,42 +59,61 @@ class TorrentEntry:
     group: str  # e.g. "libgen_li_magazines"
     seeders: int
     leechers: int
-    sort_score: float
+    magnet_link: str = ""
+    url: str = ""  # historical .torrent URL; Anna's Archive servers are gone
+    embargo: bool = False
+    obsolete: bool = False
+    is_metadata: bool = False
+    stats_scraped_at: str = ""
+    sort_score: float = 0.0
 
     @classmethod
     def from_json(cls, d: dict) -> "TorrentEntry":
-        if not isinstance(d, dict) or not isinstance(d.get("url"), str) or not d["url"].strip():
-            raise ValueError("torrent entry has no URL")
+        if not isinstance(d, dict):
+            raise ValueError("torrent entry is not an object")
         if not isinstance(d.get("display_name"), str):
             raise ValueError("torrent entry has no display name")
-        data_size = int(d.get("data_size", 0) or 0)
-        try:
-            torrent_size = int(d.get("torrent_size", 0) or 0)
-        except (TypeError, ValueError) as e:
-            raise ValueError("torrent entry has invalid torrent_size") from e
+        data_size = _as_int(d.get("data_size"), "data_size")
+        torrent_size = _as_int(d.get("torrent_size"), "torrent_size")
         if torrent_size < 0:
             raise ValueError("torrent entry has negative torrent_size")
         if data_size <= 0:
             raise ValueError("torrent entry has non-positive data_size")
-        sort_score = float(d.get("total_sort_score", 0.0))
-        if not math.isfinite(sort_score):
-            sort_score = 0.0
         btih = d.get("btih", "")
         if not isinstance(btih, str):
             btih = ""
         btih = btih.strip().lower()
         if not _HEX40.match(btih):
             raise ValueError("torrent entry has invalid btih")
+        magnet = d.get("magnet_link") if isinstance(d.get("magnet_link"), str) else ""
+        magnet = magnet.strip()
+        # A magnet must name this entry's infohash, or we would add something else.
+        if not magnet.lower().startswith("magnet:?") or f"urn:btih:{btih}" not in magnet.lower():
+            magnet = make_magnet(btih, d["display_name"])
+        sort_score = d.get("total_sort_score", 0.0)
+        try:
+            sort_score = float(sort_score)
+        except (TypeError, ValueError):
+            sort_score = 0.0
+        if not math.isfinite(sort_score):
+            sort_score = 0.0
+        url = d.get("url") if isinstance(d.get("url"), str) else ""
+        scraped = d.get("stats_scraped_at")
         return cls(
-            url=d["url"].strip(),
             display_name=d["display_name"],
             btih=btih,
             data_size=data_size,
             torrent_size=torrent_size,
-            top_level_group=d.get("top_level_group_name", ""),
-            group=d.get("group_name", ""),
-            seeders=int(d.get("seeders", 0)),
-            leechers=int(d.get("leechers", 0)),
+            top_level_group=str(d.get("top_level_group_name") or ""),
+            group=str(d.get("group_name") or ""),
+            seeders=max(0, _as_int(d.get("seeders"), "seeders")),
+            leechers=max(0, _as_int(d.get("leechers"), "leechers")),
+            magnet_link=magnet,
+            url=url.strip(),
+            embargo=bool(d.get("embargo")),
+            obsolete=bool(d.get("obsolete")),
+            is_metadata=bool(d.get("is_metadata")),
+            stats_scraped_at=scraped if isinstance(scraped, str) else "",
             sort_score=sort_score,
         )
 
@@ -90,6 +121,97 @@ class TorrentEntry:
     def collection(self) -> str:
         """A stable collection key used for filtering in the UI."""
         return f"{self.top_level_group}/{self.group}" if self.group else self.top_level_group
+
+    @property
+    def in_archive(self) -> bool:
+        """Counts toward the archive size: current (not obsolete) and released (not embargoed)."""
+        return not self.obsolete and not self.embargo
+
+    @property
+    def trackers(self) -> list[str]:
+        from urllib.parse import parse_qs
+
+        query = self.magnet_link.split("?", 1)[1] if "?" in self.magnet_link else ""
+        found = [t for t in parse_qs(query).get("tr", []) if t]
+        return found or list(DEFAULT_TRACKERS)
+
+
+def is_seed_candidate(entry: TorrentEntry) -> bool:
+    """Upstream filter: skip embargoed, obsolete, unseeded and Anna's own (``other_aa``)."""
+    return (
+        not entry.embargo
+        and not entry.obsolete
+        and entry.seeders > 0
+        and entry.top_level_group != "other_aa"
+    )
+
+
+def select_torrents(
+    entries: list[TorrentEntry],
+    max_tb: float,
+    *,
+    exclude_btih: set[str] | None = None,
+    collections: list[str] | None = None,
+    rng: random.Random | None = None,
+) -> list[TorrentEntry]:
+    """Pick the torrents most in need of seeding, within ``max_tb`` decimal TB.
+
+    Same scoring as upstream: ``(seeders + 0.1 * leechers) * (avg_size / size)``
+    plus a random 0..2 so volunteers spread out; lowest score first (least
+    seeded per byte). Fill greedily, skipping torrents that do not fit.
+
+    Differences from upstream: torrents in ``exclude_btih`` (already seeding) and
+    outside ``collections`` are dropped *before* filling the budget.
+    """
+    if not math.isfinite(max_tb) or not 0 < max_tb <= FULL_INDEX_TB:
+        raise ValueError(f"max_tb must be finite and between 0 and {FULL_INDEX_TB} TB")
+    rng = rng or random.Random()
+    exclude = {h.lower() for h in (exclude_btih or set())}
+    wanted = set(collections or [])
+    pool: list[TorrentEntry] = []
+    seen: set[str] = set()
+    for e in entries:
+        if not is_seed_candidate(e) or e.btih in exclude or e.btih in seen:
+            continue
+        if wanted and e.collection not in wanted and e.top_level_group not in wanted:
+            continue
+        seen.add(e.btih)
+        pool.append(e)
+    if not pool:
+        return []
+    avg_size = sum(e.data_size for e in pool) / len(pool)
+    scored: list[tuple[float, TorrentEntry]] = []
+    for e in pool:
+        # Inverted on purpose: big torrents rank as if they had fewer seeders per byte.
+        multiplier = avg_size / e.data_size
+        score = (e.seeders + 0.1 * e.leechers) * multiplier + rng.random() * 2.0
+        scored.append((score, e))
+    scored.sort(key=lambda pair: pair[0])
+    max_bytes = 1_000_000_000_000 * max_tb
+    total = 0
+    out: list[TorrentEntry] = []
+    for score, e in scored:
+        if total + e.data_size >= max_bytes:
+            continue
+        total += e.data_size
+        e.sort_score = score
+        out.append(e)
+    return out
+
+
+async def fetch_torrent_list(
+    max_tb: float,
+    *,
+    exclude_btih: set[str] | None = None,
+    collections: list[str] | None = None,
+) -> list[TorrentEntry]:
+    """Prioritized torrents for a target size, selected locally from the full list."""
+    if not math.isfinite(max_tb) or not 0 < max_tb <= FULL_INDEX_TB:
+        raise ValueError(f"max_tb must be finite and between 0 and {FULL_INDEX_TB} TB")
+    from .torrent_list import default_list
+
+    entries = await default_list().get()
+    return select_torrents(entries, max_tb, exclude_btih=exclude_btih, collections=collections)
 
 
 def _parse_bencode(data: bytes, pos: int = 0, depth: int = 0) -> tuple[object, int]:
@@ -202,31 +324,31 @@ def _torrent_content_size(data: bytes) -> int:
     return total
 
 
-def _validate_download_url(url: str) -> None:
+def _validate_https_host(url: str, allowed_hosts: set[str]) -> None:
     parsed = urlsplit(url)
     host = (parsed.hostname or "").lower().rstrip(".")
-    allowed = {domain.lower() for domain in MIRRORS}
-    allowed.update(f"www.{domain}".lower() for domain in MIRRORS)
-    if parsed.scheme != "https" or host not in allowed:
-        raise ValueError("torrent URL is outside the trusted HTTPS mirrors")
+    if parsed.scheme != "https" or host not in allowed_hosts:
+        raise ValueError("URL is outside the trusted HTTPS hosts")
 
 
 async def _trusted_get(
     client: httpx.AsyncClient,
     url: str,
     max_bytes: int,
+    allowed_hosts: set[str],
 ) -> tuple[str, bytes]:
-    """Stream a trusted GET; abort once the body exceeds ``max_bytes``.
+    """Stream a GET restricted to ``allowed_hosts``; abort past ``max_bytes``.
 
-    Returns ``(final_url, body)``. Redirect targets must stay on trusted mirrors.
+    Returns ``(final_url, body)``. Redirect targets must stay on allowed hosts.
     """
+    allowed = {h.lower().rstrip(".") for h in allowed_hosts}
     for _ in range(4):
-        _validate_download_url(url)
+        _validate_https_host(url, allowed)
         async with client.stream("GET", url, follow_redirects=False) as response:
             if response.status_code in {301, 302, 303, 307, 308}:
                 location = response.headers.get("location")
                 if not location:
-                    raise ValueError("trusted mirror returned an empty redirect")
+                    raise ValueError("server returned an empty redirect")
                 url = urljoin(str(response.url), location)
                 continue
             response.raise_for_status()
@@ -241,221 +363,14 @@ async def _trusted_get(
                     raise ValueError(f"response exceeds the {max_bytes} byte limit")
                 chunks.append(chunk)
             return str(response.url), b"".join(chunks)
-    raise ValueError("too many redirects from trusted mirror")
+    raise ValueError("too many redirects")
 
 
 async def _trusted_get_bytes(
     client: httpx.AsyncClient,
     url: str,
     max_bytes: int,
+    allowed_hosts: set[str],
 ) -> bytes:
-    _url, body = await _trusted_get(client, url, max_bytes)
+    _url, body = await _trusted_get(client, url, max_bytes, allowed_hosts)
     return body
-
-
-def _validate_entry_sizes(entry: TorrentEntry, body: bytes, content_size: int) -> None:
-    """Apply index size checks to freshly downloaded or reused metadata."""
-    # Metadata must be a plausible .torrent even when the index omits torrent_size.
-    if len(body) < 16:
-        raise ValueError(f"torrent metadata too small: {len(body)} bytes")
-    if entry.torrent_size > 0:
-        if len(body) > max(entry.torrent_size * 4, 64_000):
-            raise ValueError(f"size mismatch: got {len(body)}, expected ~{entry.torrent_size}")
-    if entry.data_size <= 0:
-        raise ValueError("index entry missing positive data_size")
-    if content_size <= 0:
-        raise ValueError(f"content size mismatch: got {content_size}, expected ~{entry.data_size}")
-    lo = max(1, entry.data_size // 4)
-    hi = max(entry.data_size * 4, 64_000)
-    if content_size < lo or content_size > hi:
-        raise ValueError(f"content size mismatch: got {content_size}, expected ~{entry.data_size}")
-
-
-async def _trusted_download(
-    client: httpx.AsyncClient,
-    url: str,
-    max_bytes: int = 8 * 1024 * 1024,
-) -> tuple[str, bytes]:
-    return await _trusted_get(client, url, max_bytes)
-
-
-async def fetch_torrent_list(max_tb: float, timeout: float = 60.0) -> list[TorrentEntry]:
-    """Fetch the prioritized torrent list for a given TB target, with mirror fallback.
-
-    User-facing targets are capped at 30 TB. Coverage refresh may request
-    FULL_INDEX_TB so the whole archive index can be cached as the denominator.
-    """
-    if not math.isfinite(max_tb) or not 0 < max_tb <= FULL_INDEX_TB:
-        raise ValueError(f"max_tb must be finite and between 0 and {FULL_INDEX_TB} TB")
-    last_err: Exception | None = None
-    list_limit = 32 * 1024 * 1024
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-        for domain in MIRRORS:
-            url = f"https://{domain}/dyn/generate_torrents?max_tb={max_tb}&format=json"
-            try:
-                raw = await _trusted_get_bytes(client, url, list_limit)
-                data = json.loads(raw)
-                if not isinstance(data, list):
-                    raise ValueError("mirror returned a non-list torrent response")
-                if len(data) > 200_000:
-                    raise ValueError("mirror returned too many torrent entries")
-                entries: list[TorrentEntry] = []
-                skipped = 0
-                for d in data:
-                    try:
-                        entries.append(TorrentEntry.from_json(d))
-                    except (ValueError, TypeError, OverflowError):
-                        skipped += 1
-                if not entries:
-                    raise ValueError("mirror returned no usable torrent entries")
-                log.info(
-                    "fetched %d entries from %s (max_tb=%s, skipped=%d)",
-                    len(entries),
-                    domain,
-                    max_tb,
-                    skipped,
-                )
-                return entries
-            except Exception as e:  # noqa: BLE001 — any failure falls through to next mirror
-                log.warning("mirror %s failed: %s", domain, e)
-                last_err = e
-    raise RuntimeError(f"all mirrors failed; last error: {last_err}")
-
-
-async def download_torrent_files(
-    entries: list[TorrentEntry],
-    dest_dir: str,
-    concurrency: int = 8,
-    timeout: float = 60.0,
-) -> tuple[list[tuple[str, int]], int, set[str]]:
-    """Download .torrent metadata files into dest_dir.
-
-    Returns ``((path, expected_content_bytes), failed_count, created_abs_paths)``.
-    ``created_abs_paths`` are files written this call (not reused existing metadata).
-    Uses unique temporary files and verifies the metadata's actual infohash.
-    """
-    os.makedirs(dest_dir, exist_ok=True)
-    sem = asyncio.Semaphore(concurrency)
-    paths: list[tuple[str, int]] = []
-    created: set[str] = set()
-    failed = 0
-    lock = asyncio.Lock()
-
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-
-        async def one(entry: TorrentEntry) -> None:
-            nonlocal failed
-            async with sem:
-                tmp = os.path.join(dest_dir, f".{uuid.uuid4().hex}.part")
-                try:
-                    _validate_download_url(entry.url)
-                    expected = (entry.btih or "").lower().strip()
-                    expected_path = os.path.join(dest_dir, f"{expected}.torrent") if _HEX40.match(expected) else None
-                    if expected_path and os.path.isfile(expected_path):
-                        try:
-                            with open(expected_path, "rb") as existing:
-                                body = existing.read()
-                            existing_hash = _torrent_infohash(body)
-                            if existing_hash == expected:
-                                content_size = _torrent_content_size(body)
-                                _validate_entry_sizes(entry, body, content_size)
-                                async with lock:
-                                    paths.append((expected_path, content_size))
-                                return
-                        except (OSError, ValueError):
-                            pass
-                    response_url, body = await _trusted_download(client, entry.url)
-                    _validate_download_url(response_url)
-                    actual = _torrent_infohash(body)
-                    if not expected or not _HEX40.match(expected):
-                        raise ValueError("torrent entry missing valid btih")
-                    if actual != expected:
-                        raise ValueError(f"infohash mismatch: got {actual}, expected {expected}")
-                    content_size = _torrent_content_size(body)
-                    _validate_entry_sizes(entry, body, content_size)
-                    path = os.path.join(dest_dir, f"{actual}.torrent")
-                    # Never overwrite pre-existing metadata — reuse if valid, else skip.
-                    if os.path.isfile(path):
-                        try:
-                            with open(path, "rb") as existing:
-                                existing_body = existing.read()
-                            if _torrent_infohash(existing_body) == actual:
-                                content_size = _torrent_content_size(existing_body)
-                                _validate_entry_sizes(entry, existing_body, content_size)
-                                async with lock:
-                                    paths.append((path, content_size))
-                                return
-                        except (OSError, ValueError):
-                            pass
-                        raise ValueError(f"refusing to overwrite existing torrent metadata: {path}")
-                    with open(tmp, "wb") as f:
-                        f.write(body)
-                    # replace + register under one lock, with no await between —
-                    # cancel cannot leave an orphan .torrent outside `created`.
-                    async with lock:
-                        if os.path.isfile(path):
-                            try:
-                                with open(path, "rb") as existing:
-                                    existing_body = existing.read()
-                                if _torrent_infohash(existing_body) == actual:
-                                    content_size = _torrent_content_size(existing_body)
-                                    _validate_entry_sizes(entry, existing_body, content_size)
-                                    paths.append((path, content_size))
-                                    try:
-                                        os.unlink(tmp)
-                                    except OSError:
-                                        pass
-                                    return
-                            except (OSError, ValueError):
-                                pass
-                            raise ValueError(f"refusing to overwrite existing torrent metadata: {path}")
-                        os.replace(tmp, path)
-                        paths.append((path, content_size))
-                        created.add(os.path.abspath(path))
-                    log.info("downloaded %s (%d bytes)", os.path.basename(path), len(body))
-                except asyncio.CancelledError:
-                    try:
-                        os.unlink(tmp)
-                    except OSError:
-                        pass
-                    raise
-                except Exception as e:  # noqa: BLE001
-                    async with lock:
-                        failed += 1
-                    log.warning("failed to download %s: %s", entry.url, e)
-                    try:
-                        os.unlink(tmp)
-                    except OSError:
-                        pass
-
-        unique: list[TorrentEntry] = []
-        seen: set[str] = set()
-        for entry in entries:
-            key = (entry.btih or "").lower().strip()
-            key = key if _HEX40.match(key) else f"url:{entry.url}"
-            if key not in seen:
-                seen.add(key)
-                unique.append(entry)
-        try:
-            await asyncio.gather(*(one(e) for e in unique))
-        except asyncio.CancelledError:
-            # Drop .part temps and any metadata this call created but not yet
-            # returned to the provisioner (cancel can race gather completion).
-            async with lock:
-                orphaned = list(created)
-                created.clear()
-                paths.clear()
-            for abs_path in orphaned:
-                try:
-                    os.unlink(abs_path)
-                except OSError:
-                    pass
-            for name in os.listdir(dest_dir) if os.path.isdir(dest_dir) else []:
-                if name.startswith(".") and name.endswith(".part"):
-                    try:
-                        os.unlink(os.path.join(dest_dir, name))
-                    except OSError:
-                        pass
-            raise
-
-    return paths, failed, created

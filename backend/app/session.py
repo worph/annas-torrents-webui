@@ -1,7 +1,8 @@
 """Torrent backend factory: libtorrent (default) or qbittorrent.
 
 Set TORRENT_BACKEND=libtorrent|qbittorrent. Same public methods either way:
-load_existing, add_torrent_file(path, save_path=None), save_resume,
+load_existing, add_torrent_file(path, save_path=None), add_magnet(magnet, save_path=None),
+save_resume,
 global_status, torrents_status, infohashes, storage_options, default_save_path,
 pause_all, resume_all, pause_downloads, resume_downloads,
 set_upload_limit, set_download_limit, controls_state, remove_torrents, close.
@@ -67,6 +68,9 @@ class TorrentSession(Protocol):
     def load_existing(self) -> int: ...
     def add_torrent_file(
         self, path: str, save_path: str | None = None, *, preallocate: bool = False
+    ) -> str | None: ...
+    def add_magnet(
+        self, magnet: str, save_path: str | None = None, *, preallocate: bool = False
     ) -> str | None: ...
     def save_resume(self) -> None: ...
     def global_status(self) -> dict: ...

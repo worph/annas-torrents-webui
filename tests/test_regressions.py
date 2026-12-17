@@ -122,7 +122,7 @@ class RegressionTests(unittest.TestCase):
         async def _check():
             with self.assertRaises(ValueError):
                 await fetch_torrent_list(FULL_INDEX_TB + 1)
-            with mock.patch("app.selection._trusted_get_bytes", side_effect=RuntimeError("stop")):
+            with mock.patch("app.torrent_list.TorrentList.get", side_effect=RuntimeError("stop")):
                 with self.assertRaises(RuntimeError):
                     await fetch_torrent_list(FULL_INDEX_TB)
 
@@ -178,24 +178,6 @@ class RegressionTests(unittest.TestCase):
             r"D:\data\content\subdir",
         )
 
-    def test_unlink_skips_preexisting_when_created_set(self):
-        from app.main import _unlink_unadded_torrents
-
-        with tempfile.TemporaryDirectory() as td:
-            keep = os.path.join(td, "keep.torrent")
-            drop = os.path.join(td, "drop.torrent")
-            for p in (keep, drop):
-                with open(p, "wb") as f:
-                    f.write(b"x")
-            # Without created set, both unadded would drop; with empty created, neither drops.
-            _unlink_unadded_torrents([(keep, 1), (drop, 1)], set(), set())
-            self.assertTrue(os.path.isfile(keep))
-            self.assertTrue(os.path.isfile(drop))
-            _unlink_unadded_torrents(
-                [(keep, 1), (drop, 1)], set(), {os.path.abspath(drop)}
-            )
-            self.assertTrue(os.path.isfile(keep))
-            self.assertFalse(os.path.isfile(drop))
 
     def test_entrypoint_and_gitattributes_exist(self):
         root = os.path.join(os.path.dirname(__file__), "..")
@@ -396,18 +378,6 @@ class RegressionTests(unittest.TestCase):
         )
         self.assertEqual(_torrent_content_size(multi), 30)
 
-    def test_unlink_unadded_keeps_added_paths(self):
-        from app.main import _unlink_unadded_torrents
-
-        with tempfile.TemporaryDirectory() as td:
-            keep = os.path.join(td, "keep.torrent")
-            drop = os.path.join(td, "drop.torrent")
-            for p in (keep, drop):
-                with open(p, "wb") as f:
-                    f.write(b"x")
-            _unlink_unadded_torrents([(keep, 1), (drop, 1)], {os.path.abspath(keep)})
-            self.assertTrue(os.path.isfile(keep))
-            self.assertFalse(os.path.isfile(drop))
 
     def test_compose_default_web_port_avoids_qbit_8080(self):
         root = os.path.join(os.path.dirname(__file__), "..")
@@ -487,13 +457,12 @@ class RegressionTests(unittest.TestCase):
 
     def test_fetch_list_streams_bounded(self):
         root = os.path.join(os.path.dirname(__file__), "..")
-        with open(os.path.join(root, "backend", "app", "selection.py"), encoding="utf-8") as f:
+        with open(os.path.join(root, "backend", "app", "torrent_list.py"), encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("async def _trusted_get_bytes", text)
-        start = text.index("async def fetch_torrent_list")
-        end = text.index("async def download_torrent_files", start)
-        self.assertIn("_trusted_get_bytes", text[start:end])
-        self.assertIn("_validate_entry_sizes", text)
+        start = text.index("async def _refresh_from_url")
+        end = text.index("async def get", start)
+        self.assertIn("_trusted_get_bytes(client, self.url, MAX_DOWNLOAD_BYTES", text[start:end])
+        self.assertIn("MAX_JSON_BYTES + 1", text)
 
     def test_content_roots_overlap_nested(self):
         from app.pathsafety import content_roots_overlap, shared_content_ids
@@ -554,8 +523,8 @@ class RegressionTests(unittest.TestCase):
         start = text.index("async def _run_provision")
         end = text.index("def _provision_task_done", start)
         body = text[start:end]
-        self.assertIn("if stem in known:", body)
-        self.assertIn("do not count toward the new target", body)
+        # Active torrents are excluded before the budget is filled.
+        self.assertIn("exclude_btih=set(known)", body)
 
     def test_qbit_url_rejects_metadata_ssrf(self):
         from app.settings import apply_patch, _qbit_host_blocked
@@ -641,19 +610,6 @@ class RegressionTests(unittest.TestCase):
         self.assertIn("too many public event connections", body)
         self.assertIn("_PUBLIC_SSE_PER_IP", body)
 
-    def test_selection_replace_registers_under_lock(self):
-        root = os.path.join(os.path.dirname(__file__), "..")
-        with open(os.path.join(root, "backend", "app", "selection.py"), encoding="utf-8") as f:
-            text = f.read()
-        # Critical section: lock, then replace, then created.add — no await between.
-        marker = "# cancel cannot leave an orphan .torrent outside `created`."
-        self.assertIn(marker, text)
-        start = text.index(marker)
-        end = text.index("log.info(\"downloaded", start)
-        body = text[start:end]
-        self.assertIn("async with lock:", body)
-        self.assertLess(body.index("os.replace(tmp, path)"), body.index("created.add"))
-        self.assertLess(body.index("async with lock:"), body.index("os.replace(tmp, path)"))
 
     def test_disk_usage_refuses_missing_unix_root_child(self):
         from app.storage import disk_usage, sum_unique_disk_usage
@@ -754,7 +710,7 @@ class RegressionTests(unittest.TestCase):
                 {"url": "https://annas-archive.gl/x", "display_name": "x", "data_size": []}
             )
         root = os.path.join(os.path.dirname(__file__), "..")
-        with open(os.path.join(root, "backend", "app", "selection.py"), encoding="utf-8") as f:
+        with open(os.path.join(root, "backend", "app", "torrent_list.py"), encoding="utf-8") as f:
             text = f.read()
         self.assertIn("except (ValueError, TypeError, OverflowError):", text)
 
@@ -821,9 +777,6 @@ class RegressionTests(unittest.TestCase):
         self.assertIn('"code": "unknown_disk"', text)
         self.assertIn("if free is None and not req.allow_unknown_disk", text)
 
-    def test_cancel_keeps_in_flight_add_metadata(self):
-        text = _app_src()
-        self.assertIn("Worker may have finished the add after cancel", text)
 
     def test_ensure_save_option_clears_space_preview(self):
         html = frontend_bundle()

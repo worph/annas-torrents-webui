@@ -16,6 +16,7 @@ from . import settings, storage
 from .auth import ALLOW_UNAUTHENTICATED_API, auth_configured
 from .metrics import CoverageIndex
 from .session import create_session
+from .torrent_list import default_list
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("main")
@@ -275,7 +276,10 @@ def _build_snapshot(sess=None, provision=None) -> dict:
         return {
             "global": g,
             "torrents": torrents,
-            "coverage": coverage_index.coverage_for_torrents(torrents),
+            "coverage": {
+                **coverage_index.coverage_for_torrents(torrents),
+                "list": default_list().info(),
+            },
             "provision": provision,
             "controls": sess.controls_state(),
             "connection": connection,
@@ -337,21 +341,3 @@ async def _background_loop() -> None:
         if tick % 120 == 0:  # ~hourly
             await coverage_index.refresh()
         tick += 1
-
-def _unlink_unadded_torrents(
-    paths: list[tuple[str, int]],
-    added_paths: set[str],
-    created_paths: set[str] | None = None,
-) -> None:
-    """Drop metadata written this run but never added (never delete pre-existing files)."""
-    for path, _ in paths:
-        abs_path = os.path.abspath(path)
-        if abs_path in added_paths:
-            continue
-        if created_paths is not None and abs_path not in created_paths:
-            continue
-        try:
-            os.unlink(abs_path)
-        except OSError:
-            pass
-

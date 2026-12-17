@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from typing import Any
 from urllib.parse import urlparse
@@ -359,6 +360,33 @@ class QBittorrentSession:
         Omits savepath when neither an explicit save_path nor QBIT_SAVE_PATH is set,
         so qBittorrent uses its own default download folder.
         """
+        # Prefer the infohash from the .torrent filename (we name by v1 hash).
+        stem = os.path.splitext(os.path.basename(path))[0].lower()
+        expected_ih = stem if len(stem) == 40 and all(c in "0123456789abcdef" for c in stem) else None
+
+        def send(data: dict[str, str]):
+            with open(path, "rb") as f:
+                files = {"torrents": (os.path.basename(path), f, "application/x-bittorrent")}
+                return self._request("POST", "/api/v2/torrents/add", files=files, data=data)
+
+        return self._add(os.path.basename(path), expected_ih, send, save_path, preallocate)
+
+    def add_magnet(
+        self, magnet: str, save_path: str | None = None, *, preallocate: bool = False
+    ) -> str | None:
+        """Push a magnet link into qBittorrent; qBit fetches metadata itself."""
+        m = re.search(r"urn:btih:([0-9a-fA-F]{40})", magnet or "")
+        if not m:
+            raise ValueError("magnet link has no v1 infohash")
+        expected_ih = m.group(1).lower()
+
+        def send(data: dict[str, str]):
+            return self._request("POST", "/api/v2/torrents/add", data={**data, "urls": magnet})
+
+        return self._add(f"magnet {expected_ih}", expected_ih, send, save_path, preallocate)
+
+    def _add(self, label, expected_ih, send, save_path, preallocate) -> str | None:
+        path = label  # used in log lines below
         self._ensure_category()
         if preallocate:
             try:
@@ -366,20 +394,15 @@ class QBittorrentSession:
             except Exception as e:  # noqa: BLE001
                 raise RuntimeError(f"could not enable qBittorrent disk preallocation: {e}") from e
         try:
-            # Prefer the infohash from the .torrent filename (we name by v1 hash).
-            stem = os.path.splitext(os.path.basename(path))[0].lower()
-            expected_ih = stem if len(stem) == 40 and all(c in "0123456789abcdef" for c in stem) else None
             before = self.infohashes()
             dest = (save_path or "").strip() or self.save_path
-            with open(path, "rb") as f:
-                files = {"torrents": (os.path.basename(path), f, "application/x-bittorrent")}
-                data: dict[str, str] = {
-                    "category": self._category(),
-                    "tags": "annas-archive",
-                }
-                if dest:
-                    data["savepath"] = dest
-                r = self._request("POST", "/api/v2/torrents/add", files=files, data=data)
+            data: dict[str, str] = {
+                "category": self._category(),
+                "tags": "annas-archive",
+            }
+            if dest:
+                data["savepath"] = dest
+            r = send(data)
             body = (r.text or "").strip()
             # Modern qBit may return empty body, JSON, or 202 while the add is pending.
             code = r.status_code if isinstance(r.status_code, int) else 200
@@ -419,7 +442,7 @@ class QBittorrentSession:
                     expected_ih,
                 )
             if ih:
-                log.info("added torrent %s (%s) → %s", os.path.basename(path), ih, dest or "qBit default")
+                log.info("added torrent %s (%s) → %s", path, ih, dest or "qBit default")
                 if preallocate:
                     self._preallocated.add(ih)
                 # Apply current category limits to the new hash (setters only touch existing hashes).

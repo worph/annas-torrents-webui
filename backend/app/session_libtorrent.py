@@ -16,8 +16,35 @@ import libtorrent as lt
 
 from . import storage
 from .metrics import _safe_progress
+from .selection import _HEX40, _torrent_infohash
 
 log = logging.getLogger("session.libtorrent")
+
+
+def _bstr(raw: bytes) -> bytes:
+    return str(len(raw)).encode() + b":" + raw
+
+
+def _torrent_bytes(ti, trackers: list[str] | None = None) -> bytes:
+    """A minimal .torrent around the raw info dictionary (keeps the infohash exact)."""
+    info = None
+    for attr in ("info_section", "metadata"):
+        fn = getattr(ti, attr, None)
+        if fn is None:
+            continue
+        try:
+            info = bytes(fn())
+        except Exception:  # noqa: BLE001
+            continue
+        if info:
+            break
+    if not info:
+        raise ValueError("libtorrent exposed no raw info section")
+    out = b"d"
+    urls = [t for t in (trackers or []) if t]
+    if urls:
+        out += _bstr(b"announce") + _bstr(urls[0].encode())
+    return out + _bstr(b"info") + info + b"e"
 
 
 def _libtorrent_rate_limit(bytes_per_sec: int) -> int:
@@ -125,6 +152,7 @@ class LibtorrentSession:
                 count += 1
             except Exception as e:  # noqa: BLE001
                 log.warning("could not re-add %s: %s", path, e)
+        count += self._load_pending_magnets()
         log.info("reloaded %d existing torrents", count)
         return count
 
@@ -242,8 +270,113 @@ class LibtorrentSession:
         log.info("added torrent %s (%s) → %s", name, ih, dest)
         return ih
 
+    def _magnet_marker(self, ih: str) -> str:
+        return os.path.join(self.resume_dir, ih + ".magnet")
+
+    def add_magnet(
+        self, magnet: str, save_path: str | None = None, *, preallocate: bool = False
+    ) -> str | None:
+        """Add a torrent by magnet link; metadata comes from peers / DHT.
+
+        Once metadata arrives, ``_persist_metadata`` writes ``<ih>.torrent`` so a
+        restart takes the normal ``.torrent`` path. Until then a ``.magnet`` marker
+        lets ``load_existing`` re-add it.
+        """
+        atp = lt.parse_magnet_uri(magnet)
+        try:
+            ih = str(atp.info_hashes.v1).lower()
+        except AttributeError:  # libtorrent 1.x
+            ih = str(atp.info_hash).lower()
+        if not _HEX40.match(ih) or ih == "0" * 40:
+            raise ValueError("magnet link has no v1 infohash")
+        if ih in self._handles:
+            return ih
+        existing = os.path.join(self.torrents_dir, ih + ".torrent")
+        if os.path.isfile(existing):
+            return self.add_torrent_file(existing, save_path, preallocate=preallocate)
+        content_abs = os.path.abspath(self.content_dir)
+        dest = os.path.abspath(save_path) if (save_path or "").strip() else content_abs
+        atp.save_path = dest
+        if preallocate:
+            atp.storage_mode = lt.storage_mode_t.storage_mode_allocate
+        os.makedirs(dest, exist_ok=True)
+        if (save_path or "").strip():
+            self._active_save_path = dest
+        handle = self._ses.add_torrent(atp)
+        self._handles[ih] = handle
+        if preallocate:
+            self._preallocated.add(ih)
+        try:
+            self._write_owned(ih, dest, preallocate=preallocate)
+            tmp = self._magnet_marker(ih) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(magnet.strip() + "\n")
+            os.replace(tmp, self._magnet_marker(ih))
+        except OSError as e:
+            try:
+                self._ses.remove_torrent(handle)
+            except Exception:  # noqa: BLE001
+                pass
+            self._handles.pop(ih, None)
+            self._preallocated.discard(ih)
+            raise RuntimeError(str(e)) from e
+        if self._downloads_paused:
+            try:
+                handle.pause()
+            except Exception as e:  # noqa: BLE001
+                log.warning("pause newly added magnet failed for %s: %s", ih, e)
+        log.info("added magnet %s → %s", ih, dest)
+        return ih
+
+    def _persist_metadata(self) -> None:
+        """Write ``<ih>.torrent`` for magnets whose metadata has arrived."""
+        for ih in list(self._handles):
+            marker = self._magnet_marker(ih)
+            if not os.path.exists(marker):
+                continue
+            path = os.path.join(self.torrents_dir, ih + ".torrent")
+            h = self._handles.get(ih)
+            try:
+                if h is None or not h.status().has_metadata:
+                    continue
+                if not os.path.isfile(path):
+                    try:
+                        trackers = [t["url"] for t in h.trackers()]
+                    except Exception:  # noqa: BLE001
+                        trackers = []
+                    body = _torrent_bytes(h.torrent_file(), trackers)
+                    if _torrent_infohash(body) != ih:
+                        log.warning("metadata for %s does not hash back to it; not saved", ih)
+                        continue
+                    tmp = path + ".tmp"
+                    with open(tmp, "wb") as f:
+                        f.write(body)
+                    os.replace(tmp, path)
+                    log.info("saved metadata for %s", ih)
+                os.unlink(marker)
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not save metadata for %s: %s", ih, e)
+
+    def _load_pending_magnets(self) -> int:
+        count = 0
+        for marker in glob.glob(os.path.join(self.resume_dir, "*.magnet")):
+            ih = os.path.splitext(os.path.basename(marker))[0].lower()
+            if ih in self._handles:
+                continue
+            try:
+                with open(marker, encoding="utf-8") as f:
+                    magnet = f.readline().strip()
+                owned_sp = self._read_owned_save_path(os.path.join(self.resume_dir, ih + ".owned"))
+                prealloc = os.path.exists(os.path.join(self.resume_dir, ih + ".prealloc"))
+                if self.add_magnet(magnet, owned_sp, preallocate=prealloc):
+                    count += 1
+            except Exception as e:  # noqa: BLE001
+                log.warning("could not re-add magnet %s: %s", ih, e)
+        return count
+
     def save_resume(self) -> None:
         """Persist fastresume data for all torrents so a restart resumes cleanly."""
+        self._persist_metadata()
         pending: set[str] = set()
         for ih, h in list(self._handles.items()):
             try:
@@ -648,6 +781,7 @@ class LibtorrentSession:
                 os.path.join(self.resume_dir, ih + ".fastresume.tmp"),
                 os.path.join(self.resume_dir, ih + ".owned"),
                 os.path.join(self.resume_dir, ih + ".prealloc"),
+                self._magnet_marker(ih),
             ):
                 try:
                     os.unlink(resume)

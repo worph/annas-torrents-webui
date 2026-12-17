@@ -30,6 +30,8 @@ services:
       # each path must also be mounted below. For qBittorrent, paths are as qBit sees them.
       - STORAGE_PATHS=${STORAGE_PATHS:-}
       - PUBLIC_URL=${PUBLIC_URL:-}
+      # Optional newer torrent list (torrents.json shape); default = bundled snapshot.
+      - TORRENT_LIST_URL=${TORRENT_LIST_URL:-}
       - API_TOKEN=${API_TOKEN:-}
       # Development-only escape hatch; leave empty for authenticated APIs.
       - ALLOW_UNAUTHENTICATED_API=${ALLOW_UNAUTHENTICATED_API:-}

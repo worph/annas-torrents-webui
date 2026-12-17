@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query
 from .. import runtime as rt
 from .. import storage
 from ..schemas import ProvisionRequest
-from ..selection import download_torrent_files, fetch_torrent_list
+from ..selection import fetch_torrent_list
 
 router = APIRouter()
 
@@ -57,7 +57,7 @@ async def _run_provision(req: ProvisionRequest, save_path: str | None, sess) -> 
     rt.provision_state.update(
         running=True,
         phase="selecting",
-        message="fetching torrent list",
+        message="selecting torrents",
         added=0,
         failed=0,
         requested_tb=req.max_tb,
@@ -65,179 +65,91 @@ async def _run_provision(req: ProvisionRequest, save_path: str | None, sess) -> 
         started_at=now,
         finished_at=None,
     )
-    paths: list[tuple[str, int]] = []
-    ordered: list[tuple[str, int]] = []
-    created_paths: set[str] = set()
-    added_paths: set[str] = set()
+    added = 0
+    failed = 0
+    selected_actual = 0
+
+    def finish(phase: str, message: str) -> None:
+        rt.provision_state.update(
+            phase=phase,
+            message=message,
+            added=added,
+            failed=failed,
+            selected_bytes=selected_actual,
+            finished_at=time.time(),
+        )
+
     try:
-        entries = await fetch_torrent_list(req.max_tb)
-        if req.collections:
-            wanted = set(req.collections)
-            entries = [e for e in entries if e.collection in wanted or e.top_level_group in wanted]
+        known = await rt._call_session_object(sess, "infohashes")
+        entries = await fetch_torrent_list(
+            req.max_tb, exclude_btih=set(known), collections=req.collections or None
+        )
         async with rt._session_lock:
             if rt.session is not sess:
                 raise RuntimeError("torrent backend changed")
-            torrents_dir = sess.torrents_dir
             default_path = sess.default_save_path()
             backend = rt.TORRENT_BACKEND
         rt.provision_state.update(
-            phase="downloading",
-            message=f"downloading {len(entries)} .torrent files",
+            phase="adding",
+            message=f"adding {len(entries)} torrents",
             selected_bytes=sum(max(0, e.data_size) for e in entries),
         )
-        paths, dl_failed, created_paths = await download_torrent_files(entries, torrents_dir)
-        failed = dl_failed
-        rt.provision_state.update(
-            phase="adding",
-            message=f"adding {len(paths)} torrents",
-            failed=failed,
-        )
-        added = 0
         dest = save_path or default_path
         margin = 2 * 1000**3
         target_bytes = int(req.max_tb * 1000**4)  # max_tb is decimal TB
-        selected_actual = 0
         # Snapshot free space once so rapid adds cannot all pass the same headroom.
         baseline_free = await _available_free(sess, backend, dest)
-        # Keep mirror priority: download_torrent_files returns completion order.
-        by_path = {os.path.abspath(p): (p, sz) for p, sz in paths}
-        ordered: list[tuple[str, int]] = []
-        seen_abs: set[str] = set()
         for entry in entries:
-            key = (entry.btih or "").lower().strip()
-            if len(key) == 40 and all(c in "0123456789abcdef" for c in key):
-                cand = os.path.abspath(os.path.join(torrents_dir, f"{key}.torrent"))
-                if cand in by_path and cand not in seen_abs:
-                    ordered.append(by_path[cand])
-                    seen_abs.add(cand)
-        for p, sz in paths:
-            abs_p = os.path.abspath(p)
-            if abs_p not in seen_abs:
-                ordered.append((p, sz))
-                seen_abs.add(abs_p)
-        for p, expected_bytes in ordered:
             if rt.provision_state.get("running") is False:
                 break
-            # Stop once the locally-validated content size hits the request.
+            expected_bytes = max(0, int(entry.data_size))
             if selected_actual >= target_bytes:
-                rt._unlink_unadded_torrents(ordered, added_paths, created_paths)
-                rt.provision_state.update(
-                    phase="done",
-                    message=f"added {added} torrents (reached {req.max_tb} TB target)",
-                    added=added,
-                    failed=failed,
-                    selected_bytes=selected_actual,
-                    finished_at=time.time(),
-                )
+                finish("done", f"added {added} torrents (reached {req.max_tb} TB target)")
                 return
-            # Prefer live free when known; else fall back to the start-of-add snapshot.
-            free = await _available_free(sess, backend, dest)
             # Cumulative reserve against the start-of-run snapshot (rapid adds).
             if baseline_free is not None and selected_actual + expected_bytes + margin > baseline_free:
-                rt._unlink_unadded_torrents(ordered, added_paths, created_paths)
-                rt.provision_state.update(
-                    phase="done",
-                    message=f"stopped: insufficient free space after adding {added} torrents",
-                    added=added,
-                    failed=failed,
-                    selected_bytes=selected_actual,
-                    finished_at=time.time(),
-                )
+                finish("done", f"stopped: insufficient free space after adding {added} torrents")
                 return
             # Also stop if live free can no longer fit the next torrent alone.
+            free = await _available_free(sess, backend, dest)
             if free is not None and free < expected_bytes + margin:
-                rt._unlink_unadded_torrents(ordered, added_paths, created_paths)
-                rt.provision_state.update(
-                    phase="done",
-                    message=f"stopped: insufficient free space after adding {added} torrents",
-                    added=added,
-                    failed=failed,
-                    selected_bytes=selected_actual,
-                    finished_at=time.time(),
-                )
+                finish("done", f"stopped: insufficient free space after adding {added} torrents")
                 return
             try:
-                abs_p = os.path.abspath(p)
-                stem = os.path.splitext(os.path.basename(p))[0].lower()
-                known = await rt._call_session_object(sess, "infohashes")
-                if stem in known:
-                    # Already active — keep metadata, do not count toward the new target.
-                    added_paths.add(abs_p)
-                    continue
-                try:
-                    ih = await rt._call_session_object(
-                        sess, "add_torrent_file", p, save_path, preallocate=bool(req.preallocate)
-                    )
-                except asyncio.CancelledError:
-                    # Worker may have finished the add after cancel — keep metadata.
-                    added_paths.add(abs_p)
-                    raise
-                if ih:
-                    added_paths.add(abs_p)
-                    added += 1
-                    selected_actual += max(0, int(expected_bytes))
-                else:
-                    failed += 1
+                ih = await rt._call_session_object(
+                    sess, "add_magnet", entry.magnet_link, save_path, preallocate=bool(req.preallocate)
+                )
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
                 failed += 1
-                rt.log.warning("add failed for %s: %s", p, e)
-        rt._unlink_unadded_torrents(ordered, added_paths, created_paths)
+                rt.log.warning("add failed for %s: %s", entry.btih, e)
+                continue
+            if ih:
+                added += 1
+                selected_actual += expected_bytes
+            else:
+                failed += 1
         if added == 0 and failed > 0:
-            rt.provision_state.update(
-                phase="error",
-                message=f"error: nothing added ({failed} failed)",
-                added=added,
-                failed=failed,
-                selected_bytes=selected_actual,
-                finished_at=time.time(),
-            )
+            finish("error", f"error: nothing added ({failed} failed)")
         elif added == 0:
-            rt.provision_state.update(
-                phase="done",
-                message="nothing added — seeding continues",
-                added=0,
-                failed=failed,
-                selected_bytes=selected_actual,
-                finished_at=time.time(),
-            )
+            finish("done", "nothing added — seeding continues")
         else:
-            rt.provision_state.update(
-                phase="done",
-                message=f"added {added} torrents" + (f" ({failed} failed)" if failed else ""),
-                added=added,
-                failed=failed,
-                selected_bytes=selected_actual,
-                finished_at=time.time(),
-            )
+            finish("done", f"added {added} torrents" + (f" ({failed} failed)" if failed else ""))
             rt._clear_snapshot_cache()
     except asyncio.CancelledError:
-        # Keep metadata only for torrents that actually made it into the rt.session
-        # (in-flight add may finish in a worker thread after cancel).
-        try:
-            known = await asyncio.to_thread(rt._locked_call, sess.infohashes)
-        except Exception:  # noqa: BLE001
-            known = set()
-        keep = set(added_paths)
-        for path_i, _sz in (ordered if ordered else paths):
-            key = os.path.splitext(os.path.basename(path_i))[0].lower()
-            if key in known:
-                keep.add(os.path.abspath(path_i))
-        rt._unlink_unadded_torrents(ordered if ordered else paths, keep, created_paths)
+        # Magnets already in the session keep fetching; nothing on disk to roll back.
         rt.provision_state.update(
             phase="error",
             message="error: provisioning cancelled",
+            added=added,
+            failed=failed,
+            selected_bytes=selected_actual,
             finished_at=time.time(),
         )
         raise
     except Exception as e:  # noqa: BLE001
-        rt._unlink_unadded_torrents(paths, added_paths, created_paths)
-        rt.provision_state.update(
-            phase="error",
-            message=f"error: {e}",
-            finished_at=time.time(),
-        )
+        finish("error", f"error: {e}")
         rt.log.exception("provisioning failed")
     finally:
         if hasattr(sess, "_restore_preallocate"):
@@ -321,8 +233,8 @@ async def collections(max_tb: float = Query(default=1.0, gt=0, le=30)):
     try:
         entries = await fetch_torrent_list(max_tb)
     except Exception as e:  # noqa: BLE001
-        rt.log.warning("collections fetch failed: %s", e)
-        raise HTTPException(status_code=502, detail="could not fetch torrent collections") from e
+        rt.log.warning("collections lookup failed: %s", e)
+        raise HTTPException(status_code=502, detail="could not load torrent collections") from e
     agg: dict[str, dict] = {}
     for e in entries:
         a = agg.setdefault(e.collection, {"collection": e.collection, "count": 0, "bytes": 0})

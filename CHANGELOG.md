@@ -6,6 +6,27 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.1.0 — 2026-12-17
+
+Anna's Archive went offline on 2026-12-16; every mirror now answers 404, so
+selection, collections and coverage all stopped working. This release removes
+the dependency on its servers.
+
+- **Bundled torrent list**: the full `torrents.json` (25,505 torrents) from the
+  Wayback Machine copy of 2026-12-10 ships in the image (`backend/app/snapshot/`).
+- **`TORRENT_LIST_URL`** (optional): a newer list in the same shape, checked at
+  most daily and saved to `DATA_DIR/torrent-list.json.gz`. A failing URL never
+  replaces a good list.
+- **Local selection**: a port of upstream `generate_torrents` scoring (CC0).
+  Torrents you already seed are skipped, and collection filters apply before the
+  budget is filled.
+- **Magnet adds** for both backends. libtorrent saves the `.torrent` once metadata
+  arrives (infohash-checked) and re-adds pending magnets after a restart.
+- **Coverage** now counts every current, released torrent, including unseeded
+  ones that the old endpoint left out of the denominator.
+- Removed the Anna's Archive mirror domains and the `.torrent` download code.
+- The Impact card shows which list is in use and how old its seed counts are.
+
 ## Unreleased
 
 ### Bug fixes (deep hunt)
