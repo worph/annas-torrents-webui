@@ -136,12 +136,16 @@ class TorrentEntry:
         return found or list(DEFAULT_TRACKERS)
 
 
-def is_seed_candidate(entry: TorrentEntry) -> bool:
-    """Upstream filter: skip embargoed, obsolete, unseeded and Anna's own (``other_aa``)."""
+def is_seed_candidate(entry: TorrentEntry, *, include_unseeded: bool = False) -> bool:
+    """Upstream filter: skip embargoed, obsolete, unseeded and Anna's own (``other_aa``).
+
+    ``include_unseeded`` keeps torrents with no known seeder: they are the most at
+    risk, but may never finish downloading.
+    """
     return (
         not entry.embargo
         and not entry.obsolete
-        and entry.seeders > 0
+        and (include_unseeded or entry.seeders > 0)
         and entry.top_level_group != "other_aa"
     )
 
@@ -152,6 +156,7 @@ def select_torrents(
     *,
     exclude_btih: set[str] | None = None,
     collections: list[str] | None = None,
+    include_unseeded: bool = False,
     rng: random.Random | None = None,
 ) -> list[TorrentEntry]:
     """Pick the torrents most in need of seeding, within ``max_tb`` decimal TB.
@@ -171,7 +176,7 @@ def select_torrents(
     pool: list[TorrentEntry] = []
     seen: set[str] = set()
     for e in entries:
-        if not is_seed_candidate(e) or e.btih in exclude or e.btih in seen:
+        if not is_seed_candidate(e, include_unseeded=include_unseeded) or e.btih in exclude or e.btih in seen:
             continue
         if wanted and e.collection not in wanted and e.top_level_group not in wanted:
             continue
@@ -204,14 +209,30 @@ async def fetch_torrent_list(
     *,
     exclude_btih: set[str] | None = None,
     collections: list[str] | None = None,
+    include_unseeded: bool = False,
 ) -> list[TorrentEntry]:
-    """Prioritized torrents for a target size, selected locally from the full list."""
+    """Prioritized torrents for a target size, selected locally from the full list.
+
+    Seeder counts from our own tracker scrape (when fresh) replace the list's.
+    """
     if not math.isfinite(max_tb) or not 0 < max_tb <= FULL_INDEX_TB:
         raise ValueError(f"max_tb must be finite and between 0 and {FULL_INDEX_TB} TB")
+    import asyncio
+
+    from .scrape import apply_scrape, default_store
     from .torrent_list import default_list
 
     entries = await default_list().get()
-    return select_torrents(entries, max_tb, exclude_btih=exclude_btih, collections=collections)
+    store = default_store()
+    await asyncio.to_thread(store.ensure_loaded)
+    entries = apply_scrape(entries, store)
+    return select_torrents(
+        entries,
+        max_tb,
+        exclude_btih=exclude_btih,
+        collections=collections,
+        include_unseeded=include_unseeded,
+    )
 
 
 def _parse_bencode(data: bytes, pos: int = 0, depth: int = 0) -> tuple[object, int]:

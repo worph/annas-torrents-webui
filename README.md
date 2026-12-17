@@ -32,6 +32,7 @@ This web UI wraps the same torrent-selection logic in a dashboard that **paramet
 - Set **Content to add** in decimal TB/GB units (up to `30 TB`; e.g. `0.05 TB` = `50.00 GB`). This is how much torrent *content* to select and add, not a promised upload amount.
 - One click fetches the prioritized torrent list from Anna's Archive and starts seeding with embedded **libtorrent** or an existing **qBittorrent** instance.
 - Selection runs locally over the full torrent list (bundled snapshot, saved copy, or an optional `TORRENT_LIST_URL`), so it works without Anna's Archive's servers. Torrents are added by magnet link; their metadata comes from the swarm and is saved once received, after its infohash is checked.
+- Seeder counts stay current: the app scrapes the trackers itself once a day (UDP, BEP 15) and uses those counts instead of the list's frozen ones. **Include unseeded torrents** (Advanced) also picks torrents nobody seeds right now.
 - When the requested amount is reached, the app **stops adding** and keeps seeding what you already have.
 - **I need more space** previews a deletion plan for the selected destination. It prefers large, well-seeded torrents, uses allocated/on-disk bytes for incomplete torrents (falling back to downloaded progress when allocation is unknown), avoids unknown-seed torrents, and treats torrents under `10.00 GB` as a soft keep preference.
 - Torrent removal requires explicit confirmation, validates the infohash, stays inside the torrent's save path, and reports when metadata was removed but content files could not be deleted.
@@ -276,6 +277,7 @@ For a trusted local development instance without a token, set `ALLOW_UNAUTHENTIC
 | `ALLOW_UNAUTHENTICATED_API` | *(unset)* | Development-only escape hatch; `1`, `true`, or `yes` permits private APIs without `API_TOKEN` |
 | `TRUST_PROXY_HEADERS` | *(unset)* | When `1`/`true`/`yes`, public SSE caps use the first `X-Forwarded-For` hop (only behind a trusted proxy) |
 | `TORRENT_LIST_URL` | *(unset)* | Optional HTTPS URL of a full torrent list in Anna's Archive `torrents.json` shape (plain or gzipped). Checked at most daily; a good copy is saved to `DATA_DIR/torrent-list.json.gz`. Without it the app uses the snapshot bundled in the image (2026-12-10) |
+| `TRACKER_SCRAPE` | `1` | Daily UDP tracker scrape of every listed torrent (about 250 requests, a minute or two); results in `DATA_DIR/scrape.json`. Set `0` to use only the list's own seed counts |
 | `CONTENT_CHOWN` | `1` | Entrypoint recursively `chown`s `$DATA_DIR/content`; set `0` to skip the walk on large binds |
 
 Settings changed in the UI are validated before a backend switch, written atomically, and kept in `DATA_DIR/settings.json`. `QBIT_PASS` is deliberately excluded from that file, so it must be supplied again through the environment after a restart.
@@ -317,6 +319,7 @@ The entrypoint recursively `chown`s `$DATA_DIR/content` so resumed downloads rem
 
 - [x] Backend selection module (`generate_torrents`, trusted mirror fallback, metadata validation)
 - [x] Run without Anna's Archive's servers: bundled torrent list, local selection, magnet adds
+- [x] Own tracker scrape for live seeder counts; opt-in unseeded torrents
 - [x] Embedded libtorrent session for live disk/bandwidth/swarm metrics
 - [x] Optional qBittorrent Web API backend (`TORRENT_BACKEND=qbittorrent`)
 - [x] Anna's Archive totals → progress-weighted coverage percentage

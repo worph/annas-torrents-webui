@@ -32,6 +32,8 @@ services:
       - PUBLIC_URL=${PUBLIC_URL:-}
       # Optional newer torrent list (torrents.json shape); default = bundled snapshot.
       - TORRENT_LIST_URL=${TORRENT_LIST_URL:-}
+      # Daily UDP tracker scrape for live seeder counts (0 = off).
+      - TRACKER_SCRAPE=${TRACKER_SCRAPE:-1}
       - API_TOKEN=${API_TOKEN:-}
       # Development-only escape hatch; leave empty for authenticated APIs.
       - ALLOW_UNAUTHENTICATED_API=${ALLOW_UNAUTHENTICATED_API:-}

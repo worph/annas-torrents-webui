@@ -82,7 +82,10 @@ async def _run_provision(req: ProvisionRequest, save_path: str | None, sess) -> 
     try:
         known = await rt._call_session_object(sess, "infohashes")
         entries = await fetch_torrent_list(
-            req.max_tb, exclude_btih=set(known), collections=req.collections or None
+            req.max_tb,
+            exclude_btih=set(known),
+            collections=req.collections or None,
+            include_unseeded=bool(req.include_unseeded),
         )
         async with rt._session_lock:
             if rt.session is not sess:

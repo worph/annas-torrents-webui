@@ -6,6 +6,7 @@ const $ = (id) => document.getElementById(id);
 const VIEW_MODE = location.pathname.replace(/\/+$/, "") === "/view";
 const SAVE_PATH_KEY = "annas_save_path_v2";
 const PREALLOCATE_KEY = "annas_preallocate";
+const UNSEEDED_KEY = "annas_include_unseeded";
 const SORT_KEY = "annas_torrent_sort";
 const FILTER_KEY = "annas_torrent_filter";
 const MASTODON_KEY = "mastodonInstance";
@@ -710,7 +711,10 @@ function render(s) {
   if (listEl) {
     if (listInfo && listInfo.as_of) {
       const from = { snapshot: "bundled snapshot", cache: "saved list", url: "list URL" }[listInfo.source] || listInfo.source;
-      listEl.textContent = `Torrent list: ${from}, seed counts as of ${listInfo.as_of}`;
+      const scraped = Number(c.scrape?.last_run) || 0;
+      listEl.textContent = scraped
+        ? `Torrent list: ${from} (${listInfo.as_of}); seed counts from tracker scrape of ${new Date(scraped * 1000).toISOString().slice(0, 10)}`
+        : `Torrent list: ${from}, seed counts as of ${listInfo.as_of}`;
       listEl.hidden = false;
     } else {
       listEl.hidden = true;
@@ -883,6 +887,10 @@ $("preallocate").checked = storedGet(PREALLOCATE_KEY) === "1";
 $("preallocate").addEventListener("change", () => {
   storedSet(PREALLOCATE_KEY, $("preallocate").checked ? "1" : "0");
 });
+$("include_unseeded").checked = storedGet(UNSEEDED_KEY) === "1";
+$("include_unseeded").addEventListener("change", () => {
+  storedSet(UNSEEDED_KEY, $("include_unseeded").checked ? "1" : "0");
+});
 
 $("browse-btn").addEventListener("click", async () => {
   const btn = $("browse-btn");
@@ -948,6 +956,7 @@ $("provision-form").addEventListener("submit", async (e) => {
   const max_tb = parseFloat($("max_tb").value);
   const save_path = $("save_path").value || null;
   const preallocate = !!$("preallocate").checked;
+  const include_unseeded = !!$("include_unseeded").checked;
   if (!(max_tb > 0)) {
     msg.textContent = "Enter a Content to add amount greater than 0.";
     msg.classList.add("error");
@@ -960,7 +969,7 @@ $("provision-form").addEventListener("submit", async (e) => {
   msg.textContent = "Starting…";
   msg.classList.remove("error", "ok");
   try {
-    const body = { max_tb, save_path, preallocate, allow_unknown_disk: false };
+    const body = { max_tb, save_path, preallocate, include_unseeded, allow_unknown_disk: false };
     let r = await apiFetch("/api/provision", {
       method: "POST",
       body: JSON.stringify(body),

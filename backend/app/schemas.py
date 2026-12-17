@@ -12,6 +12,8 @@ class ProvisionRequest(BaseModel):
     collections: list[str] | None = None  # filter by "top_level/group" keys; None = all
     save_path: str | None = None  # configured destination or server-picked path
     preallocate: bool = False  # reserve full file size on disk when adding
+    # Also pick torrents with no known seeder (most at risk; may never complete).
+    include_unseeded: bool = False
     # When free space cannot be read (common for remote qBit), require explicit opt-in.
     allow_unknown_disk: bool = False
 

@@ -58,6 +58,10 @@ async def lifespan(_app: FastAPI):
         rt._provision_task.cancel()
         await asyncio.gather(rt._provision_task, return_exceptions=True)
     rt._provision_task = None
+    if rt._scrape_task and not rt._scrape_task.done():
+        rt._scrape_task.cancel()
+        await asyncio.gather(rt._scrape_task, return_exceptions=True)
+    rt._scrape_task = None
     for t in rt._bg_tasks:
         t.cancel()
     if rt._bg_tasks:

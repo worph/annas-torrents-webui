@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from . import settings, storage
 from .auth import ALLOW_UNAUTHENTICATED_API, auth_configured
 from .metrics import CoverageIndex
+from . import scrape
 from .session import create_session
 from .torrent_list import default_list
 
@@ -279,6 +280,7 @@ def _build_snapshot(sess=None, provision=None) -> dict:
             "coverage": {
                 **coverage_index.coverage_for_torrents(torrents),
                 "list": default_list().info(),
+                "scrape": scrape.default_store().info(),
             },
             "provision": provision,
             "controls": sess.controls_state(),
@@ -329,8 +331,34 @@ async def _snapshot_loop() -> None:
         await asyncio.sleep(1)
 
 
+_scrape_task: asyncio.Task | None = None
+
+
+async def _scrape_once() -> None:
+    store = scrape.default_store()
+    try:
+        await asyncio.to_thread(store.ensure_loaded)
+        entries = await default_list().get()
+        n = await scrape.run_scrape(entries, store)
+        log.info("tracker scrape done: %d torrents", n)
+    except Exception as e:  # noqa: BLE001
+        log.warning("tracker scrape failed: %s", e)
+
+
+def _maybe_start_scrape(now: float | None = None) -> None:
+    """Start a background scrape when enabled and the last one is a day old."""
+    global _scrape_task
+    if not scrape.scrape_enabled() or (_scrape_task and not _scrape_task.done()):
+        return
+    store = scrape.default_store()
+    store.ensure_loaded()
+    now = now if now is not None else time.time()
+    if now - store.last_run >= scrape.INTERVAL_SECONDS:
+        _scrape_task = asyncio.create_task(_scrape_once())
+
+
 async def _background_loop() -> None:
-    """Periodically persist resume data and refresh the coverage index."""
+    """Persist resume data, refresh the coverage index, scrape trackers daily."""
     tick = 0
     while True:
         await asyncio.sleep(30)
@@ -340,4 +368,6 @@ async def _background_loop() -> None:
             log.warning("save_resume failed: %s", e)
         if tick % 120 == 0:  # ~hourly
             await coverage_index.refresh()
+        if tick % 20 == 0:  # ~every 10 min
+            _maybe_start_scrape()
         tick += 1

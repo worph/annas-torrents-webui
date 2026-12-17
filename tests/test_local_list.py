@@ -216,7 +216,7 @@ class ProvisionMagnetTests(unittest.TestCase):
         sess = FakeSess()
         req = ProvisionRequest(max_tb=1.0)
 
-        async def fake_fetch(max_tb, *, exclude_btih=None, collections=None):
+        async def fake_fetch(max_tb, *, exclude_btih=None, collections=None, include_unseeded=False):
             self.assertEqual(exclude_btih, {"a" * 40})
             return picked
 

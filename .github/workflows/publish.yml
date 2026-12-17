@@ -106,7 +106,9 @@ jobs:
             backend/app/routes/health.py \
             backend/app/torrent_list.py \
             backend/app/snapshot/torrents-2026-12-10.json.gz \
-            tests/test_local_list.py
+            tests/test_local_list.py \
+            backend/app/scrape.py \
+            tests/test_scrape.py
           test -f docker-entrypoint.sh
           ! grep -U $'\r' docker-entrypoint.sh
       - name: Compose config validates

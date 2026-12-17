@@ -6,6 +6,17 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.2.0 — 2026-12-17
+
+- **Own tracker scrape**: once a day the app asks each torrent's UDP tracker
+  (BEP 15, batches of 70) for seeders and leechers, about 250 requests for the
+  whole list. Fresh results (under 7 days) replace the list's frozen counts in
+  selection. Stored in `DATA_DIR/scrape.json`; `TRACKER_SCRAPE=0` turns it off.
+- **Include unseeded torrents** (Advanced, off by default): also pick torrents
+  with no known seeder. Upstream always skipped them; with live counts they are
+  the most at risk, but some may never finish downloading.
+- The Impact card shows the date of the last scrape.
+
 ## 1.1.0 — 2026-12-17
 
 Anna's Archive went offline on 2026-12-16; every mirror now answers 404, so
