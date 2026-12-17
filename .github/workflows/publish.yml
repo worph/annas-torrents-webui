@@ -28,7 +28,9 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to Python 3.14, which has no wheel for the
+    # pinned pydantic-core (the image itself runs Debian bookworm, Python 3.11).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install system Python + libtorrent

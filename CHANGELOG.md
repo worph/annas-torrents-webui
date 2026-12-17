@@ -26,6 +26,8 @@ the dependency on its servers.
   ones that the old endpoint left out of the denominator.
 - Removed the Anna's Archive mirror domains and the `.torrent` download code.
 - The Impact card shows which list is in use and how old its seed counts are.
+- CI: pin the test job to `ubuntu-24.04`; `ubuntu-latest` now ships Python 3.14,
+  which cannot install the pinned `pydantic-core`.
 
 ## Unreleased
 
