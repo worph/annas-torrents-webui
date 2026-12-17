@@ -26,10 +26,10 @@ if [ "$(id -u)" = "0" ]; then
     chown app:app "$DATA_DIR/content" 2>/dev/null || true
   fi
   if [ -z "${API_TOKEN:-}" ]; then
-    case "$(printf '%s' "${ALLOW_UNAUTHENTICATED_API:-}" | tr '[:upper:]' '[:lower:]')" in
-      1|true|yes) ;;
+    case "$(printf '%s' "${ALLOW_UNAUTHENTICATED_API:-}" | tr '[:upper:]' '[:lower:]'):$(printf '%s' "${BEHIND_AUTH_GATE:-}" | tr '[:upper:]' '[:lower:]')" in
+      1:*|true:*|yes:*|*:1|*:true|*:yes) ;;
       *)
-        echo "warning: API_TOKEN is empty — private API returns 503 until you set one (copy .env.example → .env)" >&2
+        echo "warning: API_TOKEN is empty — private API returns 503 until you set one, or BEHIND_AUTH_GATE=1 behind a login gate (copy .env.example → .env)" >&2
         ;;
     esac
   fi

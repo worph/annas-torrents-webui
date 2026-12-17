@@ -6,6 +6,11 @@ annotated Git tags (`vX.Y.Z`) and GitHub Release notes that match this file.
 The GHCR image `ghcr.io/worph/annas-torrents-webui:latest` tracks `main` and
 version tags — **pin a semver tag** for production, not `latest`.
 
+## 1.2.4 — 2026-12-17
+
+- The container's startup warning about an empty `API_TOKEN` no longer fires
+  when `BEHIND_AUTH_GATE=1`.
+
 ## 1.2.3 — 2026-12-17
 
 - `BEHIND_AUTH_GATE=1`: when a login gate (SSO / AppShield) is the only way to
